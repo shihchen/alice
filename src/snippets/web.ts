@@ -26,14 +26,14 @@ snippet('web.expectText', 'Check that the page shows a text. with: text', async 
   }
 });
 
-snippet('web.title', 'Read the page title, for a later step to use.', async (ctx, args) => {
+snippet('web.title', 'Read the page title, for a later step to use. with: as. saves: the title as text', async (ctx, args) => {
   const page = await ctx.session.page(pageName(args));
   return { value: await page.title() };
 });
 
 snippet(
   'web.copySignIn',
-  'Copy the sign-in cookies of one window into another, so a person signs in once. with: from, as',
+  'Copy the sign-in cookies of one window into another, so a person signs in once. with: from, as. saves: cookies (a count)',
   async (ctx, args) => {
     const from = typeof args.from === 'string' && args.from !== '' ? args.from : 'main';
     const to = pageName(args);

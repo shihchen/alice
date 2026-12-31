@@ -81,7 +81,7 @@ function sessionNamed(args: Record<string, unknown>): { name: string; s: TokenSe
 
 snippet(
   'dpop.signIn',
-  'Sign in as a mobile client with a key that alice makes, and keep the tokens in memory. with: ssoUrl, clientId, redirectUri, scopes, key, session, as, timeoutMs',
+  'Sign in as a mobile client with a key that alice makes, and keep the tokens in memory. with: ssoUrl, clientId, redirectUri, scopes, key, session, as, timeoutMs. saves: tokenType, expiresIn, session, key',
   async (ctx, args) => {
     const sso = text(args, 'ssoUrl').replace(/\/+$/, '');
     const clientId = typeof args.clientId === 'string' ? args.clientId : 'curve_mobile';
@@ -159,7 +159,7 @@ async function renew(ctx: SnippetContext, args: Record<string, unknown>, variant
   return reply;
 }
 
-snippet('dpop.renew', 'Renew the kept sign-in with its own key and expect a new access token. with: session, key', async (ctx, args) => {
+snippet('dpop.renew', 'Renew the kept sign-in with its own key and expect a new access token. with: session, key. saves: status, tokenType, expiresIn', async (ctx, args) => {
   const reply = await renew(ctx, args, 'right');
   if (reply.status !== 200 || !reply.json.access_token) {
     throw Object.assign(new Error(`the renewal with the right key answered ${reply.status} ${reply.json.error ?? ''}`.trim()), { evidenceText: describe(reply) });

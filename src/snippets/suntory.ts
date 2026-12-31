@@ -107,7 +107,7 @@ snippet('suntory.open', 'Open Suntory in a window that is already signed in. wit
   await page.locator('button.user-button:visible, button.user-icon-button:visible').first().waitFor({ timeout: 60_000 });
 });
 
-snippet('suntory.listSeats', 'Read the phone seats that the seat picker offers. with: as', async (ctx, args) => {
+snippet('suntory.listSeats', 'Read the phone seats that the seat picker offers. with: as. saves: list (id, name of each seat), names (one text)', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await openSeatPicker(page);
   const seats = await readSeats(page);
@@ -120,7 +120,7 @@ snippet('suntory.listSeats', 'Read the phone seats that the seat picker offers. 
 
 snippet(
   'suntory.takeSeat',
-  'Choose a phone seat by name or id and wait until the phone panel reads Ready. with: seat, as',
+  'Choose a phone seat by name or id and wait until the phone panel reads Ready. with: seat, as. saves: id, name, connection',
   async (ctx, args) => {
     const page = await pageOf(ctx, args);
     const wanted = text(args, 'seat');
@@ -182,7 +182,7 @@ snippet('suntory.answer', 'Answer the call that pops up in Suntory. with: as, ti
 
 snippet(
   'suntory.waitForCallState',
-  'Wait until the call card reads a state: connecting, ringing, active or held. with: state, as, timeoutMs',
+  'Wait until the call card reads a state: connecting, ringing, active or held. with: state, as, timeoutMs. saves: state, seconds, seen',
   async (ctx, args) => {
     const page = await pageOf(ctx, args);
     const wanted = text(args, 'state');
@@ -206,14 +206,14 @@ snippet(
   },
 );
 
-snippet('suntory.mute', 'Press Mute on the call and report whether Mute is on. with: as', async (ctx, args) => {
+snippet('suntory.mute', 'Press Mute on the call and report whether Mute is on. with: as. saves: muted', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await at(page, ID.mute).click();
   const pressed = await until(() => at(page, ID.mute).getAttribute('aria-pressed'), (v) => v === 'true' || v === 'false', 5_000);
   return { value: { muted: pressed.last === 'true' } };
 });
 
-snippet('suntory.hangUp', 'Press Hang Up when a call is up. with: as', async (ctx, args) => {
+snippet('suntory.hangUp', 'Press Hang Up when a call is up. with: as. saves: hungUp', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   if (!(await at(page, ID.hangUp).isVisible())) return { value: { hungUp: false } };
   await at(page, ID.hangUp).click();
