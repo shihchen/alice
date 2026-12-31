@@ -139,9 +139,23 @@ snippet(
     await at(page, ID.panelBody).waitFor({ timeout: SETTLE_MS });
 
     const read = async () => ((await at(page, ID.connection).isVisible()) ? await at(page, ID.connection).getAttribute('data-connection') : null);
-    const ready = await until(read, (v) => v === 'Ready', REGISTRATION_MS, 500);
-    if (!ready.ok) throw new Error(`the phone panel on seat "${seat.name}" reads "${ready.last ?? 'no panel'}" and never reached Ready`);
-    return { value: { id: seat.id, name: seat.name, connection: ready.last } };
+    let ready = await until(read, (v) => v === 'Ready', 10_000, 500);
+    let closedTabs = 0;
+    if (ready.last === 'Standby') {
+      // Standby means another tab of this browser holds the phone, so the other tabs go and this one takes over.
+      for (const other of page.context().pages()) {
+        if (other !== page) {
+          await other.close();
+          closedTabs++;
+        }
+      }
+    }
+    if (!ready.ok) ready = await until(read, (v) => v === 'Ready', REGISTRATION_MS, 500);
+    if (!ready.ok) {
+      const tabs = ready.last === 'Standby' ? `; alice closed ${closedTabs} other tab(s) of this browser, and the panel still says another tab has the phone` : '';
+      throw new Error(`the phone panel on seat "${seat.name}" reads "${ready.last ?? 'no panel'}" and never reached Ready${tabs}`);
+    }
+    return { value: { id: seat.id, name: seat.name, connection: ready.last, closedTabs } };
   },
 );
 

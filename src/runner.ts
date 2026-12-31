@@ -14,6 +14,7 @@ export interface RunOptions {
   from: number;
   runsRoot: string;
   headed: boolean;
+  fresh?: boolean;
   ask: Ask;
   print: (line: string) => void;
   explorer?: ExplorerDoer;
@@ -35,7 +36,7 @@ export async function run(file: StepFile, opts: RunOptions): Promise<RunSummary>
 
   const vars: Record<string, unknown> = opts.from > 1 ? savedBefore(opts.runsRoot, file.slug, file.path, opts.from) : {};
   const log = new RunLog(opts.runsRoot, file.slug);
-  const session = opts.session ?? new Session({ headed: opts.headed, slowMoMs: opts.mode === 'slow' ? opts.pauseMs : 0 });
+  const session = opts.session ?? new Session({ headed: opts.headed, slowMoMs: opts.mode === 'slow' ? opts.pauseMs : 0, fresh: opts.fresh });
   const ctx: SnippetContext = { session, vars };
   const counts: Record<Outcome, number> = { pass: 0, fail: 0, 'not-sure': 0 };
   let stoppedAt: number | undefined;

@@ -1,29 +1,36 @@
-import type { Browser, Page } from 'playwright';
+import { mkdirSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import type { BrowserContext, Page } from 'playwright';
 
 export const MAIN = 'main';
 
 export class Session {
-  private browser?: Browser;
+  private readonly contexts = new Map<string, BrowserContext>();
   private readonly pages = new Map<string, Page>();
 
-  constructor(private readonly opts: { headed: boolean; slowMoMs: number }) {}
+  constructor(private readonly opts: { headed: boolean; slowMoMs: number; fresh?: boolean }) {}
 
-  // Each name gets its own browser context, so two names can sign in as two people or hold two phone seats.
+  // Each name gets its own browser profile, so two names can sign in as two people or hold two phone seats.
   async page(name: string = MAIN): Promise<Page> {
     const open = this.pages.get(name);
     if (open) return open;
-    if (!this.browser) {
-      // Loaded here so a run of API and person steps never needs a browser on the machine.
-      const { chromium } = await import('playwright');
-      this.browser = await chromium.launch({
-        headless: !this.opts.headed,
-        slowMo: this.opts.slowMoMs,
-        // Chromium refuses a softphone's microphone request on a machine with no capture device; the fake device sends a test tone.
-        args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
-      });
-    }
-    const context = await this.browser.newContext({ permissions: ['microphone'], viewport: { width: 1600, height: 1000 } });
-    const page = await context.newPage();
+    // Loaded here so a run of API and person steps never needs a browser on the machine.
+    const { chromium } = await import('playwright');
+    // The profile stays on disk between runs, so a sign-in with an emailed code is needed once and a resumed run is still signed in.
+    const dir = join(process.env.ALICE_HOME ?? join(homedir(), '.alice'), 'profiles', name.replace(/[^A-Za-z0-9_-]/g, '_'));
+    if (this.opts.fresh) rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    const context = await chromium.launchPersistentContext(dir, {
+      headless: !this.opts.headed,
+      slowMo: this.opts.slowMoMs,
+      // Chromium refuses a softphone's microphone request on a machine with no capture device; the fake device sends a test tone.
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+      permissions: ['microphone'],
+      viewport: { width: 1600, height: 1000 },
+    });
+    const page = context.pages()[0] ?? (await context.newPage());
+    this.contexts.set(name, context);
     this.pages.set(name, page);
     return page;
   }
@@ -44,8 +51,8 @@ export class Session {
   }
 
   async close(): Promise<void> {
-    await this.browser?.close();
-    this.browser = undefined;
+    for (const context of this.contexts.values()) await context.close().catch(() => undefined);
+    this.contexts.clear();
     this.pages.clear();
   }
 }

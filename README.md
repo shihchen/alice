@@ -75,7 +75,10 @@ steps:
 - A `person` step shows the `say:` line and asks the `expect:` question. The tester answers yes, no
   or not sure. Ctrl-C at the question ends the run as failed.
 - A failed step stops the run, because later steps build on earlier ones. `--from <n>` resumes.
-  A resumed run starts a new browser, so resume at a step that opens its own page.
+  A resumed run starts a new browser window with the saved sign-in, so resume at a step that opens
+  its own page.
+- Alice keeps one browser profile per window name under `~/.alice/profiles/`, so a sign-in survives
+  from run to run. The profile holds sign-in cookies; `--fresh` deletes it before the run.
 - A run passes when every step passed. A "not sure" answer keeps the run going and leaves the run
   unpassed.
 - Alice reads `needs:` and `covers:` and does not act on them yet.

@@ -11,12 +11,13 @@ import type { Answer, Ask, Mode } from './types.js';
 
 const HELP = `alice: run a step file whose steps a script, a person or the Explorer does
 
-  alice run <step file> [--step | --slow | --full] [--pause <ms>] [--from <n>] [--headless] [--runs <dir>]
+  alice run <step file> [--step | --slow | --full] [--pause <ms>] [--from <n>] [--headless] [--fresh] [--runs <dir>]
       --step      wait for Enter before each step
       --slow      pause after each step and slow each browser action (--pause, default 1500 ms)
       --full      run at full speed (default)
       --from <n>  start at step n, with the values the last run saved
       --headless  hide the browser
+      --fresh     forget the saved sign-in and start with an empty browser profile
   alice check <step file>     list the steps and report problems, without running
   alice list [dir]            list the step files in a folder (default: steps) with their last result
   alice snippets              list the snippets a script step can name
@@ -85,6 +86,7 @@ async function runCommand(args: string[]): Promise<number> {
   let pauseMs = 1500;
   let from = 1;
   let headed = true;
+  let fresh = false;
   let runsRoot = 'runs';
 
   for (let i = 0; i < args.length; i++) {
@@ -93,6 +95,7 @@ async function runCommand(args: string[]): Promise<number> {
     else if (a === '--slow') mode = 'slow';
     else if (a === '--full') mode = 'full';
     else if (a === '--headless') headed = false;
+    else if (a === '--fresh') fresh = true;
     else if (a === '--pause') pauseMs = Number(args[++i]);
     else if (a === '--from') from = Number(args[++i]);
     else if (a === '--runs') runsRoot = args[++i];
@@ -112,7 +115,7 @@ async function runCommand(args: string[]): Promise<number> {
   // An abandoned prompt lets Node exit by itself; this makes that exit a failure.
   process.exitCode = 1;
   console.log(`${file.name}: ${file.steps.length} steps`);
-  const summary = await run(file, { mode, pauseMs, from, runsRoot, headed, ask: terminalAsk(), print: (line) => console.log(line) });
+  const summary = await run(file, { mode, pauseMs, from, runsRoot, headed, fresh, ask: terminalAsk(), print: (line) => console.log(line) });
 
   const c = summary.counts;
   const verdict = summary.passed ? 'PASSED' : summary.stoppedAt ? `STOPPED at step ${summary.stoppedAt}` : 'FINISHED with open answers';
