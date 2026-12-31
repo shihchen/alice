@@ -6,7 +6,7 @@ steps:
     by: script
     snippet: web.open
     with:
-      url: https://waynedentalus0.hero.qa.curve.ninja/
+      url: https://waynedentalus0.hero.waynedental.cdhero.net/
 
   - do: Sign in in the browser window and finish the email verification
     by: person
@@ -17,7 +17,7 @@ steps:
     by: script
     snippet: suntory.open
     with:
-      suntoryUrl: https://waynedentalsuntory.qa.curve.ninja/waynedentalus0/
+      suntoryUrl: https://suntory.waynedental.cdapps.net/waynedentalus0/
 
   - do: Read the phone seats that the seat picker offers
     by: script
