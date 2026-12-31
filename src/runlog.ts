@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, write
 import { join } from 'node:path';
 
 export interface LogEntry {
-  kind: 'start' | 'carried' | 'step' | 'end';
+  kind: 'start' | 'carried' | 'step' | 'tool' | 'end';
   at: string;
   [key: string]: unknown;
 }

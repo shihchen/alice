@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readRun } from '../src/runlog.js';
-import { run, type RunOptions } from '../src/runner.js';
+import { LiveRun, run, type RunOptions } from '../src/runner.js';
 import { Session } from '../src/session.js';
 import '../src/snippets/index.js';
 import { snippet } from '../src/snippets/registry.js';
@@ -270,5 +270,57 @@ describe('http.request', () => {
     const summary = await run(file(`\n  - {do: get, by: script, api: http.request, with: {url: "${base}/missing"}}`), options());
     expect(summary.stoppedAt).toBe(1);
     expect(readFileSync(join(summary.dir, 'step-001.txt'), 'utf8')).toContain('nothing here');
+  });
+});
+
+describe('LiveRun', () => {
+  const live = (steps: string, answers: Answer[] = []) => {
+    const o = options(answers);
+    return new LiveRun(file(steps), { runsRoot: o.runsRoot, headed: false, session: o.session, ask: o.ask, print: o.print });
+  };
+
+  it('retries a failed step, keeps both tries in the log and passes on the last try', async () => {
+    const run = live('  - { do: a, by: person }\n', ['no', 'yes']);
+    expect((await run.runStep(1)).outcome).toBe('fail');
+    const again = await run.runStep(1);
+    expect(again).toMatchObject({ outcome: 'pass', attempt: 2 });
+    const summary = await run.end();
+    expect(summary).toMatchObject({ passed: true, counts: { pass: 1, fail: 0, 'not-sure': 0 } });
+    expect(readRun(run.dir).filter((e) => e.kind === 'step').map((e) => e.outcome)).toEqual(['fail', 'pass']);
+  });
+
+  it('records a skipped step and leaves the run unpassed', async () => {
+    const run = live('  - { do: a, by: script, snippet: t.use }\n  - { do: b, by: script, snippet: t.use }\n');
+    await run.runStep(1);
+    expect((await run.skip(2)).outcome).toBe('skip');
+    expect(await run.end()).toMatchObject({ passed: false, skipped: [2] });
+  });
+
+  it('leaves the run unpassed while a step has not run', async () => {
+    const run = live('  - { do: a, by: script, snippet: t.use }\n  - { do: b, by: script, snippet: t.use }\n');
+    await run.runStep(1);
+    expect((await run.end()).passed).toBe(false);
+  });
+
+  it('runs two commands one after the other, in the order they arrived', async () => {
+    const run = live('  - { do: a, by: script, snippet: t.use, with: { id: 1 } }\n  - { do: b, by: script, snippet: t.use, with: { id: 2 } }\n');
+    calls.length = 0;
+    await Promise.all([run.runStep(1), run.runStep(2)]);
+    expect(calls).toEqual(['use:{"id":1}', 'use:{"id":2}']);
+  });
+
+  it('changes the doer and one value for a single try', async () => {
+    const run = live('  - { do: a, by: person, snippet: t.use, with: { id: 1, seat: x } }\n');
+    calls.length = 0;
+    const entry = await run.runStep(1, { by: 'script', with: { id: 9 } });
+    expect(entry).toMatchObject({ planned: 'person', by: 'script', outcome: 'pass' });
+    expect(calls).toEqual(['use:{"id":9,"seat":"x"}']);
+  });
+
+  it('refuses a command after the run has ended', async () => {
+    const run = live('  - { do: a, by: script, snippet: t.use }\n');
+    await run.runStep(1);
+    await run.end();
+    await expect(run.runStep(1)).rejects.toThrow('this run has ended');
   });
 });

@@ -26,6 +26,208 @@ export interface RunSummary {
   passed: boolean;
   counts: Record<Outcome, number>;
   stoppedAt?: number;
+  skipped?: number[];
+}
+
+export interface LiveRunOptions {
+  runsRoot: string;
+  headed: boolean;
+  fresh?: boolean;
+  slowMoMs?: number;
+  ask: Ask;
+  print: (line: string) => void;
+  explorer?: ExplorerDoer;
+  session?: Session;
+  vars?: Record<string, unknown>;
+  start?: Record<string, unknown>;
+}
+
+export interface StepChange {
+  by?: Doer;
+  with?: Record<string, unknown>;
+}
+
+export interface StepEntry {
+  kind: 'step';
+  n: number;
+  do: string;
+  planned: Doer;
+  by: Doer;
+  tried: Doer[];
+  outcome: Outcome | 'skip';
+  ms: number;
+  attempt: number;
+  error?: string;
+  evidence: string[];
+  save?: { name: string; value: unknown };
+  changed?: StepChange;
+}
+
+export type RunEvent =
+  | { type: 'step-start'; n: number }
+  | { type: 'step'; entry: StepEntry }
+  | { type: 'print'; line: string }
+  | { type: 'end'; summary: RunSummary };
+
+type Deps = Pick<LiveRunOptions, 'ask' | 'print' | 'explorer'>;
+
+// One run that takes commands one at a time: the terminal loop and the run page are two front ends of it.
+export class LiveRun {
+  readonly log: RunLog;
+  readonly session: Session;
+  readonly vars: Record<string, unknown>;
+  readonly last = new Map<number, StepEntry>();
+  readonly ctx: SnippetContext;
+  running: number | undefined;
+  summary: RunSummary | undefined;
+  private readonly attempts = new Map<number, number>();
+  private readonly listeners = new Set<(e: RunEvent) => void>();
+  private readonly deps: Deps;
+  private tail: Promise<unknown> = Promise.resolve();
+
+  constructor(readonly file: StepFile, private readonly opts: LiveRunOptions) {
+    this.vars = opts.vars ?? {};
+    this.log = new RunLog(opts.runsRoot, file.slug);
+    this.session = opts.session ?? new Session({ headed: opts.headed, slowMoMs: opts.slowMoMs ?? 0, fresh: opts.fresh });
+    this.ctx = { session: this.session, vars: this.vars };
+    this.deps = { ask: opts.ask, explorer: opts.explorer, print: (line) => this.print(line) };
+    this.log.write({ kind: 'start', name: file.name, file: file.path, steps: file.steps.length, ...opts.start });
+  }
+
+  get dir(): string {
+    return this.log.dir;
+  }
+
+  on(listener: (e: RunEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  print(line: string): void {
+    this.opts.print(line);
+    this.emit({ type: 'print', line });
+  }
+
+  // Two commands never drive the same browser at once, so every command waits for the one before it.
+  enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(work, work);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+
+  runStep(n: number, change?: StepChange): Promise<StepEntry> {
+    return this.enqueue(() => this.doStepNow(n, change));
+  }
+
+  skip(n: number): Promise<StepEntry> {
+    return this.enqueue(async () => {
+      const planned = this.stepAt(n);
+      const entry: StepEntry = {
+        kind: 'step', n, do: safeRender(planned.do, this.vars), planned: planned.by, by: planned.by, tried: [],
+        outcome: 'skip', ms: 0, attempt: this.nextAttempt(n), evidence: [],
+      };
+      this.record(entry);
+      return entry;
+    });
+  }
+
+  end(extra: { stoppedAt?: number; aborted?: string } = {}): Promise<RunSummary> {
+    return this.enqueue(async () => {
+      if (this.summary) return this.summary;
+      const counts: Record<Outcome, number> = { pass: 0, fail: 0, 'not-sure': 0 };
+      const skipped: number[] = [];
+      for (const entry of this.last.values()) {
+        if (entry.outcome === 'skip') skipped.push(entry.n);
+        else counts[entry.outcome]++;
+      }
+      // A run that started at step N answers for step N to the last step; the run before it answers for the earlier steps.
+      const first = Math.min(...this.last.keys());
+      const covered = this.last.size > 0 && this.file.steps.every((_, i) => i + 1 < first || this.last.get(i + 1)?.outcome === 'pass');
+      const passed = extra.aborted === undefined && extra.stoppedAt === undefined && covered;
+      this.log.write({ kind: 'end', passed, counts, stoppedAt: extra.stoppedAt, aborted: extra.aborted, skipped: skipped.length > 0 ? skipped : undefined });
+      if (!this.opts.session) await this.session.close();
+      this.summary = { dir: this.dir, passed, counts, stoppedAt: extra.stoppedAt, skipped: skipped.length > 0 ? skipped : undefined };
+      this.emit({ type: 'end', summary: this.summary });
+      return this.summary;
+    });
+  }
+
+  private stepAt(n: number): Step {
+    const step = this.file.steps[n - 1];
+    if (!Number.isInteger(n) || !step) throw new Error(`the step file has no step ${n}; it has ${this.file.steps.length} steps`);
+    if (this.summary) throw new Error('this run has ended');
+    return step;
+  }
+
+  private nextAttempt(n: number): number {
+    const attempt = (this.attempts.get(n) ?? 0) + 1;
+    this.attempts.set(n, attempt);
+    return attempt;
+  }
+
+  private record(entry: StepEntry): void {
+    this.last.set(entry.n, entry);
+    this.log.write(entry as unknown as Record<string, unknown> & { kind: 'step' });
+    this.emit({ type: 'step', entry });
+  }
+
+  private emit(e: RunEvent): void {
+    for (const listener of this.listeners) listener(e);
+  }
+
+  private async doStepNow(n: number, change?: StepChange): Promise<StepEntry> {
+    const base = this.stepAt(n);
+    const planned: Step = change
+      ? { ...base, by: change.by ?? base.by, then: change.by ? undefined : base.then, with: change.with ? { ...base.with, ...change.with } : base.with }
+      : base;
+    const attempt = this.nextAttempt(n);
+    this.running = n;
+    this.emit({ type: 'step-start', n });
+    try {
+      const started = performance.now();
+      const done = await doWithFallbacks(planned, this.ctx, this.deps);
+      const ms = Math.round(performance.now() - started);
+
+      // A retry keeps the evidence of the try before it.
+      const tag = attempt > 1 ? `try${attempt}.` : '';
+      const evidence: string[] = [];
+      if (done.result.evidenceText !== undefined) {
+        const name = this.log.evidenceName(n, `${tag}txt`);
+        this.log.saveText(name, done.result.evidenceText);
+        evidence.push(name);
+      }
+      if (this.session.hasPage()) {
+        const nameOf = (page: string) => this.log.evidenceName(n, page === MAIN ? `${tag}png` : `${tag}${page}.png`);
+        // A screenshot that fails must never turn a passed step into a failed one.
+        const shots = await this.session.screenshots((page) => join(this.log.dir, nameOf(page))).catch(() => []);
+        evidence.push(...shots.map((path) => basename(path)));
+      }
+
+      const outcome = done.result.outcome;
+      const saved = planned.save !== undefined && outcome !== 'fail' && done.result.value !== undefined;
+      if (saved) this.vars[planned.save!] = done.result.value;
+
+      const entry: StepEntry = {
+        kind: 'step',
+        n,
+        do: safeRender(planned.do, this.vars),
+        planned: base.by,
+        by: done.by,
+        tried: done.tried,
+        outcome,
+        ms,
+        attempt,
+        error: outcome === 'fail' ? done.result.note : undefined,
+        evidence,
+        save: saved ? { name: planned.save!, value: done.result.value } : undefined,
+        changed: change,
+      };
+      this.record(entry);
+      return entry;
+    } finally {
+      this.running = undefined;
+    }
+  }
 }
 
 export async function run(file: StepFile, opts: RunOptions): Promise<RunSummary> {
@@ -35,14 +237,13 @@ export async function run(file: StepFile, opts: RunOptions): Promise<RunSummary>
   }
 
   const vars: Record<string, unknown> = opts.from > 1 ? savedBefore(opts.runsRoot, file.slug, file.path, opts.from) : {};
-  const log = new RunLog(opts.runsRoot, file.slug);
-  const session = opts.session ?? new Session({ headed: opts.headed, slowMoMs: opts.mode === 'slow' ? opts.pauseMs : 0, fresh: opts.fresh });
-  const ctx: SnippetContext = { session, vars };
-  const counts: Record<Outcome, number> = { pass: 0, fail: 0, 'not-sure': 0 };
+  const live = new LiveRun(file, {
+    runsRoot: opts.runsRoot, headed: opts.headed, fresh: opts.fresh, slowMoMs: opts.mode === 'slow' ? opts.pauseMs : 0,
+    ask: opts.ask, print: opts.print, explorer: opts.explorer, session: opts.session, vars,
+    start: { from: opts.from, mode: opts.mode },
+  });
+  if (opts.from > 1) live.log.write({ kind: 'carried', vars });
   let stoppedAt: number | undefined;
-
-  log.write({ kind: 'start', name: file.name, file: file.path, steps: total, from: opts.from, mode: opts.mode });
-  if (opts.from > 1) log.write({ kind: 'carried', vars });
 
   try {
     for (let n = opts.from; n <= total; n++) {
@@ -50,46 +251,11 @@ export async function run(file: StepFile, opts: RunOptions): Promise<RunSummary>
       opts.print(`Step ${n} of ${total} [${planned.by}] ${safeRender(planned.do, vars)}`);
       if (opts.mode === 'step' && planned.by !== 'person') await opts.ask.enter('  Press Enter to run this step ');
 
-      const started = performance.now();
-      const done = await doWithFallbacks(planned, ctx, opts);
-      const ms = Math.round(performance.now() - started);
+      const entry = await live.runStep(n);
+      const who = entry.by === planned.by ? '' : ` by ${entry.by}`;
+      opts.print(`  ${entry.outcome === 'not-sure' ? 'not sure' : entry.outcome}${who}, ${(entry.ms / 1000).toFixed(1)} s`);
 
-      const evidence: string[] = [];
-      if (done.result.evidenceText !== undefined) {
-        const name = log.evidenceName(n, 'txt');
-        log.saveText(name, done.result.evidenceText);
-        evidence.push(name);
-      }
-      if (session.hasPage()) {
-        const nameOf = (page: string) => log.evidenceName(n, page === MAIN ? 'png' : `${page}.png`);
-        // A screenshot that fails must never turn a passed step into a failed one.
-        const shots = await session.screenshots((page) => join(log.dir, nameOf(page))).catch(() => []);
-        evidence.push(...shots.map((path) => basename(path)));
-      }
-
-      const outcome = done.result.outcome;
-      const saved = planned.save !== undefined && outcome !== 'fail' && done.result.value !== undefined;
-      if (saved) vars[planned.save!] = done.result.value;
-
-      counts[outcome]++;
-      log.write({
-        kind: 'step',
-        n,
-        do: safeRender(planned.do, vars),
-        planned: planned.by,
-        by: done.by,
-        tried: done.tried,
-        outcome,
-        ms,
-        error: outcome === 'fail' ? done.result.note : undefined,
-        evidence,
-        save: saved ? { name: planned.save, value: done.result.value } : undefined,
-      });
-
-      const who = done.by === planned.by ? '' : ` by ${done.by}`;
-      opts.print(`  ${outcome === 'not-sure' ? 'not sure' : outcome}${who}, ${(ms / 1000).toFixed(1)} s`);
-
-      if (outcome === 'fail') {
+      if (entry.outcome === 'fail') {
         // Later steps build on this one, so the run stops here and --from picks it up again.
         stoppedAt = n;
         break;
@@ -98,21 +264,16 @@ export async function run(file: StepFile, opts: RunOptions): Promise<RunSummary>
     }
   } catch (e) {
     // A run that someone abandons at a prompt still ends its log, so nobody reads a half log as a pass.
-    log.write({ kind: 'end', passed: false, counts, aborted: (e as Error).message });
+    await live.end({ aborted: (e as Error).message });
     throw e;
-  } finally {
-    if (!opts.session) await session.close();
   }
-
-  const passed = stoppedAt === undefined && counts['not-sure'] === 0;
-  log.write({ kind: 'end', passed, counts, stoppedAt });
-  return { dir: log.dir, passed, counts, stoppedAt };
+  return live.end({ stoppedAt });
 }
 
 async function doWithFallbacks(
   planned: Step,
   ctx: SnippetContext,
-  opts: RunOptions,
+  opts: Deps,
 ): Promise<{ by: Doer; tried: Doer[]; result: StepResult }> {
   const doers: Doer[] = [planned.by, ...(planned.then ?? [])];
   const tried: Doer[] = [];
@@ -137,7 +298,7 @@ async function doWithFallbacks(
   return { by, tried, result: last };
 }
 
-async function doStep(doer: Doer, step: Step, ctx: SnippetContext, opts: RunOptions): Promise<StepResult> {
+async function doStep(doer: Doer, step: Step, ctx: SnippetContext, opts: Deps): Promise<StepResult> {
   if (doer === 'script') {
     const found = findSnippet(step.snippet ?? '');
     if (!found) throw new Error(`no snippet is named "${step.snippet}"`);
