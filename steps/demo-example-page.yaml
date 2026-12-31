@@ -1,0 +1,34 @@
+name: Demo, a public page by screen and by API
+needs:
+  env: none
+steps:
+  - do: Open the example page
+    by: script
+    snippet: web.open
+    with:
+      url: https://example.com/
+
+  - do: Check that the page shows its notice
+    by: script
+    snippet: web.expectText
+    with:
+      text: documentation examples
+
+  - do: Read the page title
+    by: script
+    snippet: web.title
+    save: title
+
+  - do: Ask the server for the same page and expect status 200
+    by: script
+    api: http.request
+    with:
+      url: https://example.com/
+      expectStatus: 200
+    save: answer
+
+  - do: Check that the page titled "{{title}}" still shows its notice after status {{answer.status}}
+    by: script
+    snippet: web.expectText
+    with:
+      text: documentation examples

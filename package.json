@@ -1,0 +1,27 @@
+{
+  "name": "alice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hybrid test runner: step files whose steps a script, a person or the Explorer does",
+  "type": "module",
+  "bin": {
+    "alice": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p . && chmod +x dist/cli.js",
+    "test": "vitest run",
+    "alice": "node dist/cli.js"
+  },
+  "dependencies": {
+    "playwright": "^1.66.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

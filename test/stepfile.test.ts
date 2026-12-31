@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { parseStepFile, StepFileError } from '../src/stepfile.js';
+import { render } from '../src/vars.js';
+
+const problems = (text: string): string[] => {
+  try {
+    parseStepFile(text, 'steps/x.yaml');
+  } catch (e) {
+    return (e as StepFileError).problems;
+  }
+  return [];
+};
+
+describe('parseStepFile', () => {
+  it('reads the header and the steps', () => {
+    const file = parseStepFile(
+      `
+name: Front desk books a family
+needs: {env: qa-instance, data: garcia-household}
+covers: [MOBILE-414]
+steps:
+  - do: Open the account
+    by: script
+    snippet: hero.open
+    then: [explorer, person]
+  - do: Call the clinic
+    by: person
+    say: "Hi"
+  - do: Confirm the call
+    by: script
+    api: phone.findCall
+`,
+      'steps/front-desk.yaml',
+    );
+    expect(file.slug).toBe('front-desk');
+    expect(file.needs).toEqual({ env: 'qa-instance', data: 'garcia-household' });
+    expect(file.covers).toEqual(['MOBILE-414']);
+    expect(file.steps[0].then).toEqual(['explorer', 'person']);
+    expect(file.steps[2].snippet).toBe('phone.findCall');
+  });
+
+  it('reports every problem with its step number', () => {
+    expect(
+      problems(`
+steps:
+  - do: a
+    by: robot
+  - by: script
+  - do: c
+    by: person
+    then: [script]
+    colour: red
+`),
+    ).toEqual([
+      '"name" is missing',
+      'step 1 needs "by" set to script, person or explorer',
+      'step 2 has no "do" sentence',
+      'step 2 is a script step and names no snippet',
+      'step 3 has an unknown key "colour"',
+      'step 3 falls back to script, so script must be the first doer',
+    ]);
+  });
+
+  it('refuses an empty snippet name', () => {
+    expect(problems('name: x\nsteps:\n  - {do: a, by: person, api: ""}')).toEqual(['step 1 has an empty snippet name']);
+  });
+
+  it('refuses a file with no steps', () => {
+    expect(problems('name: empty\nsteps: []')).toEqual(['"steps" must list at least one step']);
+  });
+});
+
+describe('render', () => {
+  it('fills text, lists and nested values', () => {
+    expect(render({ a: 'x {{p.n}}', b: ['{{p.id}}'], c: 3 }, { p: { n: 'Ann', id: 5 } })).toEqual({ a: 'x Ann', b: [5], c: 3 });
+  });
+
+  it('names the value that no step saved', () => {
+    expect(() => render('{{p.id}}', {})).toThrow('no earlier step saved "p.id"');
+  });
+});
