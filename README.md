@@ -77,8 +77,9 @@ steps:
 - A failed step stops the run, because later steps build on earlier ones. `--from <n>` resumes.
   A resumed run starts a new browser window with the saved sign-in, so resume at a step that opens
   its own page.
-- Alice keeps one browser profile per window name under `~/.alice/profiles/`, so a sign-in survives
-  from run to run. The profile holds sign-in cookies; `--fresh` deletes it before the run.
+- Alice keeps one browser profile per window name under `~/.alice/profiles/`, and saves each
+  window's cookies in `<name>.cookies.json` beside the profile when the run ends, so a sign-in
+  survives from run to run until the server ends the session. `--fresh` deletes both before the run.
 - A run passes when every step passed. A "not sure" answer keeps the run going and leaves the run
   unpassed.
 - Alice reads `needs:` and `covers:` and does not act on them yet.
@@ -106,6 +107,9 @@ that sentence.
 A snippet takes `as: <name>` under `with:`. Each name gets its own browser window with its own
 sign-in, so `as: caller` and `as: callee` hold two phone seats in one run. A step's screenshots are
 named per window, such as `step-006.caller.png`.
+
+`web.copySignIn` with `from: main` and `as: callee` copies the sign-in cookies of one window into
+another, so a person signs in once and both windows hold the same Curve user.
 
 ## Adding a snippet
 

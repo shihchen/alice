@@ -8,10 +8,10 @@ steps:
     with:
       url: https://waynedentalus0.hero.waynedental.cdhero.net/
 
-  - do: Sign in in the caller's window if the window asks
+  - do: Sign in in the caller's window if the window shows the Curve sign-in page
     by: person
     why: the sign-in sends a code to the tester's own mailbox
-    expect: Does the caller's window show Hero, signed in?
+    expect: Does the caller's window show Hero's schedule, past the sign-in page?
 
   - do: Open Suntory in the caller's window
     by: script
@@ -25,6 +25,13 @@ steps:
     with:
       seat: "1001"
 
+  - do: Copy the caller's sign-in to the answering window
+    by: script
+    snippet: web.copySignIn
+    with:
+      from: main
+      as: callee
+
   - do: Open Hero on waynedental in the answering window
     by: script
     snippet: web.open
@@ -32,10 +39,10 @@ steps:
       as: callee
       url: https://waynedentalus0.hero.waynedental.cdhero.net/
 
-  - do: Sign in in the answering window if the window asks
+  - do: Sign in in the answering window if the window shows the Curve sign-in page
     by: person
     why: the sign-in sends a code to the tester's own mailbox
-    expect: Does the answering window show Hero, signed in?
+    expect: Does the answering window show Hero's schedule, past the sign-in page?
 
   - do: Open Suntory in the answering window
     by: script

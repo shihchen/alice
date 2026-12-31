@@ -30,3 +30,17 @@ snippet('web.title', 'Read the page title, for a later step to use.', async (ctx
   const page = await ctx.session.page(pageName(args));
   return { value: await page.title() };
 });
+
+snippet(
+  'web.copySignIn',
+  'Copy the sign-in cookies of one window into another, so a person signs in once. with: from, as',
+  async (ctx, args) => {
+    const from = typeof args.from === 'string' && args.from !== '' ? args.from : 'main';
+    const to = pageName(args);
+    if (from === to) throw new Error(`"from" and "as" both name the window "${to}"`);
+    const cookies = await (await ctx.session.page(from)).context().cookies();
+    if (cookies.length === 0) throw new Error(`the window "${from}" holds no cookie, so nobody has signed in there`);
+    await (await ctx.session.page(to)).context().addCookies(cookies);
+    return { value: { cookies: cookies.length } };
+  },
+);

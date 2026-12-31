@@ -162,7 +162,7 @@ async function doStep(doer: Doer, step: Step, ctx: SnippetContext, opts: RunOpti
   return { outcome: 'not-sure', note: 'the person answered not sure' };
 }
 
-const PLAIN_KEYS = new Set(['url', 'selector', 'text', 'method', 'expectStatus', 'as', 'seat', 'state', 'destination', 'heroUrl', 'suntoryUrl', 'timeoutMs']);
+const PLAIN_KEYS = new Set(['url', 'selector', 'text', 'method', 'expectStatus', 'as', 'from', 'seat', 'state', 'destination', 'heroUrl', 'suntoryUrl', 'timeoutMs']);
 
 // A tool's error message can quote what the step sent, such as a typed password or a token header.
 function redact(message: string, args: Record<string, unknown> | undefined, vars: Record<string, unknown>): string {

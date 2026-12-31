@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserContext, Page } from 'playwright';
@@ -8,6 +8,7 @@ export const MAIN = 'main';
 export class Session {
   private readonly contexts = new Map<string, BrowserContext>();
   private readonly pages = new Map<string, Page>();
+  private readonly cookieFiles = new Map<string, string>();
 
   constructor(private readonly opts: { headed: boolean; slowMoMs: number; fresh?: boolean }) {}
 
@@ -29,6 +30,11 @@ export class Session {
       permissions: ['microphone'],
       viewport: { width: 1600, height: 1000 },
     });
+    // Hero signs in with session cookies, which Chromium drops when the window closes, so alice keeps them beside the profile.
+    const saved = `${dir}.cookies.json`;
+    if (this.opts.fresh) rmSync(saved, { force: true });
+    if (existsSync(saved)) await context.addCookies(JSON.parse(readFileSync(saved, 'utf8'))).catch(() => undefined);
+    this.cookieFiles.set(name, saved);
     const page = context.pages()[0] ?? (await context.newPage());
     this.contexts.set(name, context);
     this.pages.set(name, page);
@@ -51,7 +57,12 @@ export class Session {
   }
 
   async close(): Promise<void> {
-    for (const context of this.contexts.values()) await context.close().catch(() => undefined);
+    for (const [name, context] of this.contexts) {
+      const cookies = await context.cookies().catch(() => undefined);
+      const file = this.cookieFiles.get(name);
+      if (cookies && file) writeFileSync(file, JSON.stringify(cookies), { mode: 0o600 });
+      await context.close().catch(() => undefined);
+    }
     this.contexts.clear();
     this.pages.clear();
   }
