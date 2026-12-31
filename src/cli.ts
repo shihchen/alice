@@ -141,6 +141,9 @@ function terminalAsk(): Ask {
     async enter(prompt) {
       await question(prompt);
     },
+    async text(prompt) {
+      return question(prompt);
+    },
     async choice(prompt): Promise<Answer> {
       for (;;) {
         const a = (await question(`${prompt} [y]es / [n]o / not [s]ure: `)).trim().toLowerCase();

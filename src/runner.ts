@@ -150,6 +150,11 @@ async function doStep(doer: Doer, step: Step, ctx: SnippetContext, opts: RunOpti
   }
 
   if (step.say) opts.print(`  Say: "${step.say}"`);
+  if (step.ask) {
+    const typed = (await opts.ask.text(`  ${step.ask}: `)).trim();
+    if (typed === '') return { outcome: 'fail', note: 'the person typed no answer' };
+    return { outcome: 'pass', value: typed };
+  }
   const answer = await opts.ask.choice(`  ${step.expect ?? 'Did the step work?'}`);
   if (answer === 'yes') return { outcome: 'pass' };
   if (answer === 'no') return { outcome: 'fail', note: 'the person answered no' };

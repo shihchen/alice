@@ -101,6 +101,12 @@ snippet(
   },
 );
 
+snippet('suntory.open', 'Open Suntory in a window that is already signed in. with: suntoryUrl, as', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  await page.goto(`${text(args, 'suntoryUrl').replace(/\/?$/, '/')}operatory/daily`);
+  await page.locator('button.user-button:visible, button.user-icon-button:visible').first().waitFor({ timeout: 60_000 });
+});
+
 snippet('suntory.listSeats', 'Read the phone seats that the seat picker offers. with: as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await openSeatPicker(page);
@@ -109,7 +115,7 @@ snippet('suntory.listSeats', 'Read the phone seats that the seat picker offers. 
   await page.keyboard.press('Escape');
   await at(page, ID.seatCancel).click();
   await at(page, ID.seatPicker).waitFor({ state: 'hidden' });
-  return { value: seats, evidenceText: seats.map((s) => `${s.id}  ${s.name}`).join('\n') };
+  return { value: { list: seats, names: seats.map((s) => s.name).join(', ') }, evidenceText: seats.map((s) => `${s.id}  ${s.name}`).join('\n') };
 });
 
 snippet(

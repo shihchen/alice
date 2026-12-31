@@ -1,0 +1,69 @@
+name: Trial A, Suntory on waynedental calls a phone that the tester answers
+needs:
+  env: waynedental-live
+steps:
+  - do: Open Hero on waynedental
+    by: script
+    snippet: web.open
+    with:
+      url: https://waynedentalus0.hero.qa.curve.ninja/
+
+  - do: Sign in in the browser window and finish the email verification
+    by: person
+    why: the sign-in sends a code to the tester's own mailbox
+    expect: Do you see Hero, signed in?
+
+  - do: Open Suntory in the same window
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: https://waynedentalsuntory.qa.curve.ninja/waynedentalus0/
+
+  - do: Read the phone seats that the seat picker offers
+    by: script
+    snippet: suntory.listSeats
+    save: seats
+
+  - do: Choose the seat to call from
+    by: person
+    why: only the tester knows which seat is free to use
+    ask: "The seat picker offers: {{seats.names}}. Type the seat to call from"
+    save: seat
+
+  - do: Take the seat "{{seat}}" and wait until the phone panel reads Ready
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seat}}"
+
+  - do: Choose the number to call
+    by: person
+    why: only the tester knows which phone may ring
+    ask: Type the extension or number to call
+    save: destination
+
+  - do: Call {{destination}} from Suntory
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{destination}}"
+
+  - do: Answer the call on the phone that rings
+    by: person
+    why: a hand answers the real phone
+    expect: Did the phone ring, and did you answer?
+
+  - do: Check that Suntory's call reads active
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: active
+    save: call
+
+  - do: Hang up from Suntory
+    by: script
+    snippet: suntory.hangUp
+
+  - do: Give the seat back
+    by: script
+    snippet: suntory.leaveSeat

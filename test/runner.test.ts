@@ -25,7 +25,7 @@ snippet('t.break', 'test: always fail', async () => {
   throw new Error('the button is missing');
 });
 
-function options(answers: Answer[] = [], extra: Partial<RunOptions> = {}): RunOptions & { lines: string[]; asked: string[] } {
+function options(answers: Answer[] = [], extra: Partial<RunOptions> = {}, typed: string[] = []): RunOptions & { lines: string[]; asked: string[] } {
   const lines: string[] = [];
   const asked: string[] = [];
   return {
@@ -38,6 +38,10 @@ function options(answers: Answer[] = [], extra: Partial<RunOptions> = {}): RunOp
     print: (line) => lines.push(line),
     ask: {
       enter: async (prompt) => void asked.push(prompt),
+      text: async (prompt) => {
+        asked.push(prompt);
+        return typed.shift() ?? '';
+      },
       choice: async (prompt) => {
         asked.push(prompt);
         const next = answers.shift();
@@ -206,6 +210,18 @@ describe('run', () => {
     const { readFileSync } = await import('node:fs');
     expect(readFileSync(join(summary.dir, 'run.jsonl'), 'utf8')).not.toContain('hunter2');
     delete process.env.ALICE_TEST_PASSWORD;
+  });
+
+  it('saves what a person types for later steps', async () => {
+    calls.length = 0;
+    const o = options([], {}, ['Front Desk', '']);
+    const summary = await run(
+      file(`\n  - {do: pick, by: person, ask: "Type the seat", save: seat}\n  - {do: use, by: script, snippet: t.use, with: {seat: "{{seat}}"}}\n  - {do: again, by: person, ask: "Type it", save: other}`),
+      o,
+    );
+    expect(calls).toEqual(['use:{"seat":"Front Desk"}']);
+    expect(o.asked[0]).toBe('  Type the seat: ');
+    expect(summary.stoppedAt).toBe(3);
   });
 
   it('fails a step that uses a value nobody saved', async () => {

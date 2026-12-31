@@ -12,6 +12,7 @@ export interface Step {
   expect?: string;
   save?: string;
   why?: string;
+  ask?: string;
 }
 
 export interface StepFile {
@@ -37,6 +38,7 @@ export type Answer = 'yes' | 'no' | 'not sure';
 export interface Ask {
   enter(prompt: string): Promise<void>;
   choice(prompt: string): Promise<Answer>;
+  text(prompt: string): Promise<string>;
 }
 
 export type Mode = 'step' | 'slow' | 'full';
