@@ -1,0 +1,77 @@
+name: Curve Mobile on a real iPhone stays signed in after 20 minutes in airplane mode
+tags: [phone, mobile, sign-in, real-phone, ios]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-517, 517-05]
+steps:
+  - do: In TestFlight on the iPhone, install the newer Curve Mobile build, made from the PHONE-517 change for {{target.tenant}}. The iPhone may label the app Curve Dental
+    by: person
+    why: TestFlight on a real iPhone
+    expect: Does TestFlight show that build as the installed one?
+
+  - do: Connect the VPN on the iPhone
+    by: person
+    why: the VPN is switched on the real iPhone
+    expect: Does the iPhone show the VPN as connected?
+
+  - do: Open Curve Mobile. If the sign-in screen shows, sign in with your test user and use {{target.tenant}} as the Practice ID. Pass the app lock if the app asks. Open Schedule
+    by: person
+    why: sign-in by hand on a real iPhone
+    expect: Does Schedule load with no error message?
+
+  - do: Go to the iPhone's home screen without swiping the app away, then switch airplane mode on
+    by: person
+    why: airplane mode on a real iPhone
+    expect: Does the iPhone show the airplane mode symbol?
+
+  - do: Open Control Center or Settings and check Wi-Fi. Turn Wi-Fi off if it is on
+    by: person
+    why: the Wi-Fi switch is on the real iPhone
+    expect: Is Wi-Fi off?
+
+  - do: Read the clock and type the time at which the iPhone went offline
+    by: person
+    why: the clock is read by the tester
+    ask: Time airplane mode went on
+    save: offlineSince
+
+  - do: Leave Curve Mobile closed to the background for at least 20 minutes, counted from {{offlineSince}}
+    by: person
+    why: the wait happens on the real iPhone
+    expect: Have at least 20 minutes passed with airplane mode on the whole time?
+
+  - do: With airplane mode still on, open Curve Mobile and pass the app lock with Face ID or the passcode
+    by: person
+    why: needs the tester's face or passcode
+    expect: Does the app open with no sign-in screen (the screen that asks for a Practice ID)?
+
+  - do: Still offline, open Schedule
+    by: person
+    why: reading a real iPhone screen
+    expect: Does Schedule show a connection error, such as "The schedule could not be loaded."?
+
+  - do: Switch airplane mode off and turn Wi-Fi on
+    by: person
+    why: airplane mode on a real iPhone
+    expect: Is the iPhone back on Wi-Fi?
+
+  - do: Connect the VPN again
+    by: person
+    why: airplane mode drops the VPN, which the QA instance needs
+    expect: Does the iPhone show the VPN as connected?
+
+  - do: Return to Curve Mobile and open Schedule. Pass the app lock if asked, and tap Try again once if the app offers it
+    by: person
+    why: reading a real iPhone screen
+    expect: Does Schedule load with no sign-in asked for?
+
+  - do: Open Patients, and tap Try again once if the app offers it
+    by: person
+    why: reading a real iPhone screen
+    expect: Does Patients load with no sign-in asked for?
+
+  - do: Open Messages
+    by: person
+    why: reading a real iPhone screen
+    expect: Does Messages load, an empty list included, with no error and no sign-in asked for?
