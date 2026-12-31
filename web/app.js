@@ -126,13 +126,13 @@ async function libraryPage() {
 const fileParam = new URLSearchParams(location.search).get('file');
 
 function isLiveTarget() {
-  const all = [T.tenant, T.heroUrl, T.suntoryUrl].filter(Boolean).join(' ').toLowerCase();
+  const all = [T.tenant, T.heroOver, T.suntoryOver, T.ssoOver].filter(Boolean).join(' ').toLowerCase();
   return S.liveTenants.some((t) => all.includes(t));
 }
 
 function builtAddresses() {
   const t = (T.tenant ?? '').trim().toLowerCase();
-  return t ? { heroUrl: `https://${t}us0.hero.${t}.cdhero.net/`, suntoryUrl: `https://suntory.${t}.cdapps.net/${t}us0/` } : { heroUrl: '', suntoryUrl: '' };
+  return t ? { heroUrl: `https://${t}us0.hero.${t}.cdhero.net/`, suntoryUrl: `https://suntory.${t}.cdapps.net/${t}us0/`, ssoUrl: `https://sso.${t}.cdhero.net` } : { heroUrl: '', suntoryUrl: '', ssoUrl: '' };
 }
 
 function targetInput(obj, prop, placeholder, key, cls = 'grow') {
@@ -151,6 +151,7 @@ function targetPanel() {
     h('div', { class: 'row' }, h('label', {}, 'Browser tenant'), targetInput(T, 'tenant', 'such as waynedental or shihchen419', 't:tenant')),
     h('div', { class: 'row' }, h('label', {}, 'Hero address'), targetInput(T, 'heroOver', built.heroUrl || 'built from the tenant', 't:hero')),
     h('div', { class: 'row' }, h('label', {}, 'Suntory address'), targetInput(T, 'suntoryOver', built.suntoryUrl || 'built from the tenant', 't:suntory')),
+    h('div', { class: 'row' }, h('label', {}, 'Sign-in address'), targetInput(T, 'ssoOver', built.ssoUrl || 'built from the tenant', 't:sso')),
     T.devices.map((d, i) =>
       h('div', { class: 'row' },
         h('label', {}, `Mobile ${i + 1}`),
@@ -167,7 +168,7 @@ function targetPanel() {
         h('button', { disabled: S.live, onclick: () => { T.devices.splice(i, 1); redraw(drawRun); } }, 'Remove'))),
     T.extra.map((x, i) =>
       h('div', { class: 'row' },
-        h('label', {}, 'Other'),
+        h('label', {}, 'Other target'),
         targetInput(x, 'name', 'name, such as deskPhone', `t:x${i}:name`, ''),
         targetInput(x, 'value', 'value', `t:x${i}:value`),
         h('button', { disabled: S.live, onclick: () => { T.extra.splice(i, 1); redraw(drawRun); } }, 'Remove'))),
@@ -186,7 +187,7 @@ function targetPanel() {
 
 function targetsToSend() {
   return {
-    tenant: T.tenant, heroUrl: T.heroOver, suntoryUrl: T.suntoryOver,
+    tenant: T.tenant, heroUrl: T.heroOver, suntoryUrl: T.suntoryOver, ssoUrl: T.ssoOver,
     devices: T.devices,
     extra: Object.fromEntries(T.extra.filter((x) => x.name.trim() !== '').map((x) => [x.name.trim(), x.value])),
   };
@@ -194,11 +195,12 @@ function targetsToSend() {
 
 function targetsFromState(t) {
   const tenant = t.tenant ?? '';
-  const b = tenant ? { heroUrl: `https://${tenant}us0.hero.${tenant}.cdhero.net/`, suntoryUrl: `https://suntory.${tenant}.cdapps.net/${tenant}us0/` } : {};
+  const b = tenant ? { heroUrl: `https://${tenant}us0.hero.${tenant}.cdhero.net/`, suntoryUrl: `https://suntory.${tenant}.cdapps.net/${tenant}us0/`, ssoUrl: `https://sso.${tenant}.cdhero.net` } : {};
   return {
     tenant,
     heroOver: t.heroUrl && t.heroUrl !== b.heroUrl ? t.heroUrl : '',
     suntoryOver: t.suntoryUrl && t.suntoryUrl !== b.suntoryUrl ? t.suntoryUrl : '',
+    ssoOver: t.ssoUrl && t.ssoUrl !== b.ssoUrl ? t.ssoUrl : '',
     devices: (t.devices ?? []).map((d) => ({ ...d })),
     extra: Object.entries(t.extra ?? {}).map(([name, value]) => ({ name, value })),
   };
@@ -243,7 +245,7 @@ function shots(files) {
   ];
 }
 
-function callsView(file) {
+function callsView(file, n) {
   const key = `calls:${file}`;
   const calls = loaded.get(file);
   const body = () => {
@@ -258,7 +260,7 @@ function callsView(file) {
         return [
           h('tr', { class: `call ${c.status === undefined || c.status >= 400 ? 'bad' : ''}`, onclick: () => { opened.has(id) ? opened.delete(id) : opened.add(id); redraw(drawRun); } },
             h('td', { class: 'w1' }, c.method), h('td', { class: 'w2' }, c.status ?? 'fail'), h('td', { title: c.url }, c.url.replace(/^https?:\/\//, '')), h('td', { class: 'w3' }, `${c.ms} ms`)),
-          opened.has(id) ? h('tr', {}, h('td', { colspan: 4, style: 'white-space:normal' }, h('pre', { class: 'detail' }, pretty(c)))) : '',
+          opened.has(id) ? h('tr', {}, h('td', { colspan: 4, style: 'white-space:normal' }, makeRow(file, i, n), h('pre', { class: 'detail' }, pretty(c)))) : '',
         ];
       })),
     ];
@@ -271,6 +273,20 @@ function callsView(file) {
       redraw(drawRun);
     }
   } }, h('summary', {}, 'Show the calls'), opened.has(key) ? body() : '');
+}
+
+function makeRow(file, index, n) {
+  const key = (name) => `mk:${file}#${index}:${name}`;
+  const box = (name, label, on = false) => h('label', { style: 'min-width:0' },
+    h('input', { type: 'checkbox', checked: draft(key(name), on) === true, onchange: (e) => drafts.set(key(name), e.target.checked) }), ` ${label}`);
+  return h('div', { class: 'row' },
+    h('span', { class: 'muted' }, `Add after step ${n}:`),
+    box('api', 'API step', true),
+    S.checks.map((c) => box(c, c)),
+    h('button', { onclick: async () => {
+      const out = await post('make-step', { file: S.rel, n, capture: file, index, api: draft(key('api'), true) === true, checks: S.checks.filter((c) => draft(key(c), false) === true) });
+      if (out) toast(`Added ${out.added} step(s) after step ${out.after}. A new run uses them.${out.hidden ? ' The call held a hidden value; edit the new step before the run.' : ''}`);
+    } }, 'Add to step file'));
 }
 
 function pretty(call) {
@@ -288,7 +304,7 @@ function pretty(call) {
 function toolEntry(e) {
   const label = S.tools.find((t) => t.name === e.tool)?.label ?? e.tool;
   const net = (e.files ?? []).filter((f) => f.endsWith('.network.json'));
-  return h('div', { class: 'note' }, h('b', {}, label), e.text ?? '', e.summary ?? '', shots(e.files), net.map(callsView));
+  return h('div', { class: 'note' }, h('b', {}, label), e.text ?? '', e.summary ?? '', shots(e.files), net.map((f) => callsView(f, e.n)));
 }
 
 function card(s) {

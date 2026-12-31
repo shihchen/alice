@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { existsSync, readdirSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { loadExtensions } from './extend.js';
 import { latestRunDir, readRun } from './runlog.js';
 import { run } from './runner.js';
 import { startServer } from './server.js';
@@ -24,8 +26,9 @@ const HELP = `alice: run a step file whose steps a script, a person or the Explo
       --fresh     forget the saved sign-in and start with an empty browser profile
       --tenant <name>          the browser target; steps read {{target.tenant}}, {{target.heroUrl}}, {{target.suntoryUrl}}
       --target <name>=<value>  one more target, such as phone1=emulator-5554; steps read {{target.phone1.id}}
-  alice serve [--port <n>] [--steps <dir>] [--runs <dir>] [--headless]
+  alice serve [--port <n>] [--steps <dir>] [--runs <dir>] [--headless] [--lan]
       open the run page in a browser: start, answer and annotate a run there (default http://localhost:4600)
+      --lan       let other machines open the run page, each with a one-time code that alice prints
   alice check <step file>     list the steps and report problems, without running
   alice list [dir]            list the step files in a folder (default: steps) with their last result
   alice snippets              list the snippets a script step can name
@@ -37,8 +40,9 @@ async function main(argv: string[]): Promise<number> {
     console.log(HELP);
     return command ? 0 : 2;
   }
+  await loadExtensions();
   if (command === 'snippets') {
-    for (const s of listSnippets()) console.log(`${s.name.padEnd(16)} ${s.about}`);
+    for (const s of listSnippets()) console.log(`${s.name.padEnd(26)} ${s.about}`);
     return 0;
   }
   if (command === 'check') return check(rest);
@@ -152,18 +156,21 @@ async function serve(args: string[]): Promise<number> {
   let stepsDir = 'steps';
   let runsRoot = 'runs';
   let headed = true;
+  let lan = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '--port') port = Number(args[++i]);
     else if (a === '--steps') stepsDir = args[++i];
     else if (a === '--runs') runsRoot = args[++i];
     else if (a === '--headless') headed = false;
+    else if (a === '--lan') lan = true;
     else return usage(`alice serve has no option ${a}`);
   }
   if (!Number.isInteger(port) || port < 1 || port > 65535) return usage('--port needs a port number');
   if (!stepsDir || !existsSync(stepsDir)) return usage(`the folder ${stepsDir} does not exist; start alice serve in the alice repo or name --steps`);
-  const server = await startServer({ stepsDir, runsRoot, headed, settings, port, host: '127.0.0.1' });
+  const server = await startServer({ stepsDir, runsRoot, headed, settings, port, host: lan ? '0.0.0.0' : '127.0.0.1', print: (line) => console.log(line) });
   console.log(`The run page is at http://localhost:${port}  (Ctrl-C stops alice and closes the test windows)`);
+  if (lan) console.log(`Other machines open http://${hostname()}:${port} and type the code that alice prints here.`);
   await new Promise<void>((done) => {
     process.once('SIGINT', () => server.close(() => done()));
     process.once('SIGTERM', () => server.close(() => done()));

@@ -125,6 +125,17 @@ describe('the alice server', () => {
     for (const secret of ['c2VjcmV0', 'hunter2', 'cookie-secret-value', 'refresh-secret-value']) expect(text).not.toContain(secret);
     expect(readFileSync(join(dir, 'run.jsonl'), 'utf8')).not.toContain('c2VjcmV0');
 
+    const calls = JSON.parse(readFileSync(join(dir, captures[0]), 'utf8')) as any[];
+    const index = calls.findIndex((c) => c.url.includes('/api/seat'));
+    const made = await post('make-step', { file: 'served.yaml', n: 2, capture: captures[0], index, api: true, checks: ['no-token', 'headers'] });
+    expect(made.body).toMatchObject({ added: 3, after: 2, hidden: true });
+    const text2 = readFileSync(join(stepsDir, 'served.yaml'), 'utf8');
+    expect(text2).toContain('url: "{{target.stubUrl}}/api/seat?access_token=%5Bhidden%5D"');
+    expect(text2).toContain('security: no-token');
+    expect(text2).toContain('auth: window main');
+    expect((await state()).file.steps).toHaveLength(5);
+    writeFileSync(join(stepsDir, 'served.yaml'), STEPS);
+
     await post('step', { n: 3, action: 'run', answer: 'yes' });
     await until((x) => lastOf(x, 3)?.outcome === 'pass', 'step 3 takes the yes');
 
@@ -153,5 +164,22 @@ describe('the alice server', () => {
     expect((await post('save-step', { file: 'served.yaml', n: 2, with: { text: 'seat 1001', as: 'main' } })).body).toEqual({ saved: true });
     expect(readFileSync(join(stepsDir, 'served.yaml'), 'utf8')).toContain('as: main');
     expect((await post('save-step', { file: '../outside.yaml', n: 1, with: {} })).status).toBe(404);
+  });
+});
+
+describe('the tester\'s own files', () => {
+  it('adds a snippet, a security check and a step tool from one file each, and skips a broken file', async () => {
+    const { loadExtensions } = await import('../src/extend.js');
+    const { findSnippet } = await import('../src/snippets/registry.js');
+    const { findTool } = await import('../src/tools/registry.js');
+    const dir = mkdtempSync(join(tmpdir(), 'alice-own-'));
+    writeFileSync(join(dir, 'a.mjs'), "export default (alice) => { alice.snippet('mine.hello', 'say hello', async () => ({ value: 'hello' })); alice.securityCheck('mine.check', 'my check', async () => ({ value: 1 })); alice.tool({ name: 'stamp', label: 'Stamp', about: 'stamp the step', kind: 'button', run: async () => ({ text: 'stamped' }) }); };");
+    writeFileSync(join(dir, 'b.mjs'), 'export const nothing = 1;');
+    const loaded = await loadExtensions([dir]);
+    expect(loaded).toEqual([join(dir, 'a.mjs')]);
+    expect(findSnippet('mine.hello')).toBeDefined();
+    expect(findSnippet('security.mine.check')).toBeDefined();
+    expect(findTool('stamp')?.label).toBe('Stamp');
+    expect(((await (await fetch(`${base}/api/state?file=served.yaml`)).json()) as any).tools.map((t: any) => t.name)).toContain('stamp');
   });
 });

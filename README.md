@@ -22,6 +22,49 @@ npm run build
 npm link        # makes the `alice` command available
 ```
 
+## The run page
+
+```bash
+alice serve                 # then open http://localhost:4600
+alice serve --lan           # other machines open the page too, each with a one-time code from this terminal
+```
+
+The run page lists every step file, and runs one step file at a time. `alice serve` keeps the test
+windows open between clicks, so each step continues where the step before stopped.
+
+- **Targets** sit at the top: the browser tenant, one row per mobile device (emulator number, serial
+  number or Simulator id) and any other named value. Steps read them as `{{target.tenant}}`,
+  `{{target.heroUrl}}`, `{{target.suntoryUrl}}`, `{{target.ssoUrl}}` and `{{target.phone1.id}}`.
+  Alice builds the three addresses from the tenant name, and each address can be typed over. A step
+  file says what a run needs with `needs: { browser: 1, mobile: 2 }`, and the run starts only when
+  every needed target is filled. A live tenant (`liveTenants` in the settings, `waynedental` by
+  default) shows a red LIVE mark and asks for a yes. Alice never runs against `hendersondental`.
+- **Each step is a card** with Run or Retry, Run to here and Skip. A `person` step shows its `say:`
+  line in large type and Yes, No and Not sure. "Change the doer or the values" runs one try with
+  another doer or other `with:` values, and "Save to step file" writes them into the YAML.
+- **Step tools** sit on each card. Note saves a note on the step. Screenshot saves an extra
+  screenshot of every test window, with the text as its caption. Network records the API calls of
+  the test windows during the step, requests and answers with bodies; the switch beside Run all
+  records every step. A step file turns a tool on with `tools: [network]`.
+- **A captured call becomes a step**: open a call under "Show the calls", tick "API step" or any
+  security check, and press "Add to step file". Alice writes the new steps after the current step
+  and replaces the run's own values with `{{names}}`.
+- Alice replaces the values of `Authorization`, `Cookie`, `Set-Cookie` and `DPoP` headers, every
+  token-shaped text, and every JSON or form value whose name says token, secret or password with
+  `[hidden]` before a capture or an API answer reaches the disk.
+
+`~/.alice/settings.yaml` holds your own defaults:
+
+```yaml
+port: 4600
+tools: [note, screenshot, network]   # the step tools that the run page shows
+liveTenants: [waynedental]
+network:
+  types: [xhr, fetch]                # add "document" to record page loads too
+  include: []                        # record only addresses that contain one of these texts
+  bodies: true
+```
+
 ## Commands
 
 ```bash
@@ -82,7 +125,86 @@ steps:
   survives from run to run until the server ends the session. `--fresh` deletes both before the run.
 - A run passes when every step passed. A "not sure" answer keeps the run going and leaves the run
   unpassed.
-- Alice reads `needs:` and `covers:` and does not act on them yet.
+- Alice checks `needs: { browser, mobile }` against the targets before a run starts. Alice reads
+  `covers:` and the other `needs:` lines and shows them in the library.
+- `alice run` takes the targets as `--tenant <name>` and `--target <name>=<value>`.
+
+## API steps
+
+```yaml
+  - do: The seat list holds seat 1001
+    by: script
+    api: http.request
+    with:
+      url: "{{target.suntoryUrl}}api/seats"
+      auth: window main          # send the request with the sign-in cookies of that test window
+    expect:
+      status: 200
+      json: { "0.extension": "1001" }     # a dotted path into the answer; "*" means any value
+      header: { content-type: application/json }
+    save: seats
+```
+
+Alice reports each failed check by name. An API step needs no password in the step file, because
+`auth: window <name>` borrows the sign-in that a person or a script made in that window.
+
+## Security steps
+
+A security step sends a call that the server must refuse, and passes when the server refuses.
+
+```yaml
+  - do: The seat list refuses a caller with no sign-in
+    by: script
+    security: no-token
+    with: { url: "{{target.suntoryUrl}}api/seats" }
+```
+
+| Check | What alice sends | Passes when |
+|---|---|---|
+| `no-token` | the call with no sign-in | 401, or a redirect to the sign-in page |
+| `other-user` | the call with the sign-in of the window named by `as:` | 403 or 404 |
+| `other-tenant` | the call with `otherTenant:` in place of the run's tenant, in the path and the body | 403 or 404 |
+| `headers` | the call as written | the answer carries the headers under `expect: { header: }` |
+| `cookie-flags` | nothing; alice reads the window's cookies for the address | each cookie carries Secure, HttpOnly and SameSite Lax or Strict |
+| `plain-http` | the address over `http://` | no connection, a redirect to `https://`, or 400, 403, 404 or 426 |
+| `dpop.missing` | a token renewal with no DPoP proof | 400 and no new access token |
+| `dpop.wrong-key` | a renewal with a proof from another key | 400 and no new access token |
+| `dpop.replayed` | a renewal with the proof of the last passed renewal | 400 and no new access token |
+| `dpop.old-proof`, `dpop.wrong-address` | a renewal with a proof dated one hour ago, or made for another address | 400 and no new access token |
+
+`expect:` on a security step replaces the default, for example `expect: { status: [401, 403] }`, or
+`expect: { status: 400, error: invalid_dpop_proof }` on a `dpop.*` check.
+
+The `dpop.*` checks work on a sign-in that the snippet `dpop.signIn` makes: it opens the sign-in
+page for the mobile client in a test window, reads the code off the redirect to the app's address,
+and trades the code for tokens with a key that alice makes. Alice keeps the key and the tokens in
+memory only. `steps/dpop-renewal-refusals.yaml` is the worked example for PHONE-515 and PHONE-517.
+
+On a live tenant alice sends a security step only as GET, unless the step says `live: allowed`
+under `with:`. Run attack step files on a sandbox QA instance.
+
+## Your own snippets, checks and step tools
+
+A `.mjs` file in `~/.alice/snippets/`, `~/.alice/tools/` or `snippets/local/` adds to alice with no
+change to alice itself:
+
+```js
+export default (alice) => {
+  alice.snippet('mine.seatCount', 'Count the seats. with: url', async (ctx, args) => {
+    const reply = await alice.send(ctx, { url: alice.text(args, 'url'), auth: 'window main' });
+    return { value: reply.json.length };
+  });
+  alice.securityCheck('mine.no-debug-header', 'The answer hides the server version. with: url', async (ctx, args) => {
+    const reply = await alice.send(ctx, alice.requestOf(args));
+    if (reply.headers['x-powered-by']) throw new Error(`the answer names ${reply.headers['x-powered-by']}`);
+  });
+  alice.tool({ name: 'title', label: 'Title', about: 'Save the page title on this step.', kind: 'button',
+    run: async ({ live }) => ({ text: await (await live.session.page()).title() }) });
+};
+```
+
+`alice snippets` lists yours beside the built-in ones, and the run page shows a new step tool as a
+button on every card. A tool of kind `switch` records around a step with `beforeStep` and `afterStep`.
 
 ## Where a run saves its results
 

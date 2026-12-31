@@ -1,0 +1,37 @@
+name: A copied mobile sign-in is useless without the phone's key
+needs:
+  browser: 1
+covers: [PHONE-515, PHONE-517]
+steps:
+  - do: Sign in on {{target.tenant}} as the mobile client, with a key that alice makes; type the user name and password if the window asks
+    by: script
+    snippet: dpop.signIn
+    with:
+      ssoUrl: "{{target.ssoUrl}}"
+    save: signIn
+
+  - do: Renew the sign-in with the right key and get a new access token
+    by: script
+    snippet: dpop.renew
+
+  - do: Balvenie refuses a renewal that carries no proof
+    by: script
+    security: dpop.missing
+    expect:
+      status: 400
+      error: invalid_request
+
+  - do: Balvenie refuses a renewal signed by another key
+    by: script
+    security: dpop.wrong-key
+    expect:
+      status: 400
+      error: invalid_dpop_proof
+
+  - do: Balvenie refuses a renewal that sends a used proof again
+    by: script
+    security: dpop.replayed
+
+  - do: Renew with the right key once more, to show that the refusals spent nothing
+    by: script
+    snippet: dpop.renew

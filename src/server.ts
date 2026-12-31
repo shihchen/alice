@@ -1,12 +1,14 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes, randomInt } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDocument } from 'yaml';
 import { latestRunDir, readRun } from './runlog.js';
 import { LiveRun, type StepChange } from './runner.js';
+import type { Call } from './session.js';
 import type { Settings } from './settings.js';
-import { findSnippet } from './snippets/registry.js';
+import { findSnippet, listSnippets } from './snippets/registry.js';
 import { loadStepFile, whoIsNeeded } from './stepfile.js';
 import { cleanTargets, DEVICE_KINDS, isLive, lastTargets, listDevices, rememberTargets, targetProblems, targetVars, type Targets } from './targets.js';
 import { listTools } from './tools/registry.js';
@@ -20,6 +22,7 @@ export interface ServeOptions {
   settings: Settings;
   port: number;
   host: string;
+  print?: (line: string) => void;
 }
 
 class Refused extends Error {
@@ -89,6 +92,17 @@ export function startServer(opts: ServeOptions): Promise<Server> {
   const streams = new Set<ServerResponse>();
   let active: Active | undefined;
 
+  const lan = opts.host !== '127.0.0.1';
+  const passes = new Set<string>();
+  let code = '';
+  let failures = 0;
+  // Each code lets one machine in; the next machine gets the next code.
+  const newCode = (): void => {
+    code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    opts.print?.(`Code for the next machine: ${code}`);
+  };
+  if (lan) newCode();
+
   const changed = (): void => {
     for (const s of streams) s.write('data: changed\n\n');
   };
@@ -145,6 +159,7 @@ export function startServer(opts: ServeOptions): Promise<Server> {
       },
       tools: listTools().filter((t) => shown.includes(t.name)).map((t) => ({ name: t.name, label: t.label, about: t.about, kind: t.kind })),
       doers: DOERS,
+      checks: CALL_CHECKS.filter((c) => listSnippets().some((sn) => sn.name === `security.${c}`)),
       deviceKinds: DEVICE_KINDS,
       liveTenants: opts.settings.liveTenants,
       targets: mine?.targets ?? (log.find((e) => e.kind === 'start')?.targets as Targets | undefined) ?? lastTargets(file.path) ?? cleanTargets({}),
@@ -280,10 +295,95 @@ export function startServer(opts: ServeOptions): Promise<Server> {
         loadStepFile(`${path}.tmp`);
       } catch (e) {
         throw new Refused(400, (e as Error).message);
+      } finally {
+        rmSync(`${path}.tmp`, { force: true });
       }
       writeFileSync(path, text);
       return { saved: true };
     },
+  };
+
+  const CALL_CHECKS = ['no-token', 'other-user', 'other-tenant', 'headers', 'plain-http', 'cookie-flags'];
+
+  // Values that this run saved or was pointed at become {{names}}, so the new step runs on another tenant and another day.
+  const named = (text: string, vars: Record<string, unknown>): string => {
+    const pairs: Array<[string, string]> = [];
+    const walk = (value: unknown, path: string): void => {
+      if ((typeof value === 'string' || typeof value === 'number') && String(value).length >= 4) pairs.push([String(value), path]);
+      else if (value !== null && typeof value === 'object' && !Array.isArray(value)) for (const [k, v] of Object.entries(value)) walk(v, path === '' ? k : `${path}.${k}`);
+    };
+    walk(vars, '');
+    if (pairs.length === 0) return text;
+    pairs.sort((a, b) => b[0].length - a[0].length);
+    const byValue = new Map(pairs.reverse());
+    const pattern = new RegExp([...byValue.keys()].sort((a, b) => b.length - a.length).map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+    return text.replace(pattern, (hit) => `{{${byValue.get(hit)}}}`);
+  };
+
+  post['make-step'] = (body: any) => {
+    const { rel, path } = fileAt(body.file);
+    const file = loadStepFile(path);
+    const n = body.n as number;
+    if (!Number.isInteger(n) || n < 1 || n > file.steps.length) throw new Refused(400, `the step file has no step ${n}`);
+    const mine = active?.rel === rel ? active : undefined;
+    const dir = mine?.live.dir ?? latestRunDir(runsRoot, file.slug, file.path);
+    const capture = typeof body.capture === 'string' ? basename(body.capture) : '';
+    if (!dir || !capture.endsWith('.network.json') || !existsSync(join(dir, capture))) throw new Refused(404, 'no such capture');
+    const call = (JSON.parse(readFileSync(join(dir, capture), 'utf8')) as Call[])[body.index as number];
+    if (!call) throw new Refused(404, 'the capture has no such call');
+    const start = readRun(dir).find((e) => e.kind === 'start');
+    const vars: Record<string, unknown> = { ...(mine?.live.vars ?? {}) };
+    if (!vars.target && start?.targets) vars.target = targetVars(start.targets as Targets);
+    const { live: _live, ...target } = (vars.target ?? {}) as Record<string, unknown>;
+    const names = { ...vars, target };
+
+    const url = named(call.url, names);
+    const where = new URL(call.url).pathname;
+    let sentBody: unknown;
+    if (call.requestBody !== undefined) {
+      const text = named(call.requestBody, names);
+      try {
+        sentBody = JSON.parse(text);
+      } catch {
+        sentBody = text;
+      }
+    }
+    const request: Record<string, unknown> = { url, ...(call.method === 'GET' ? {} : { method: call.method }), ...(sentBody === undefined ? {} : { body: sentBody }) };
+    const type = call.requestHeaders['content-type'];
+    if (typeof sentBody === 'string' && type) request.headers = { 'content-type': type };
+    const auth = `window ${call.window}`;
+    const steps: Array<Record<string, unknown>> = [];
+    if (body.api === true) {
+      steps.push({ do: `${call.method} ${where} answers ${call.status ?? 200}`, by: 'script', api: 'http.request', with: { ...request, auth }, expect: { status: call.status ?? 200 } });
+    }
+    const made: Record<string, () => Record<string, unknown>> = {
+      'no-token': () => ({ do: `${call.method} ${where} refuses a caller with no sign-in`, by: 'script', security: 'no-token', with: request }),
+      'other-user': () => ({ do: `${call.method} ${where} refuses the user of the window "outsider"`, by: 'script', security: 'other-user', with: { ...request, as: 'outsider' } }),
+      'other-tenant': () => ({ do: `${call.method} ${where} refuses a call that names another tenant`, by: 'script', security: 'other-tenant', with: { ...request, auth, otherTenant: 'NAME-ANOTHER-TENANT' } }),
+      headers: () => ({ do: `${where} answers with the security headers`, by: 'script', security: 'headers', with: { url, auth } }),
+      'plain-http': () => ({ do: `${where} refuses plain http`, by: 'script', security: 'plain-http', with: { url } }),
+      'cookie-flags': () => ({ do: `The cookies for ${where} carry Secure, HttpOnly and SameSite`, by: 'script', security: 'cookie-flags', with: { url, as: call.window } }),
+    };
+    for (const check of Array.isArray(body.checks) ? body.checks : []) {
+      if (!made[check]) throw new Refused(400, `no check "${check}" can be made from a call`);
+      steps.push(made[check]());
+    }
+    if (steps.length === 0) throw new Refused(400, 'tick the API step or at least one check');
+
+    const doc = parseDocument(readFileSync(path, 'utf8'));
+    const list = doc.get('steps') as { items: unknown[] };
+    list.items.splice(n, 0, ...steps.map((s) => doc.createNode(s)));
+    const text = doc.toString({ lineWidth: 0 });
+    writeFileSync(`${path}.tmp`, text);
+    try {
+      loadStepFile(`${path}.tmp`);
+    } catch (e) {
+      throw new Refused(400, (e as Error).message);
+    } finally {
+      rmSync(`${path}.tmp`, { force: true });
+    }
+    writeFileSync(path, text);
+    return { added: steps.length, after: n, hidden: JSON.stringify(request).includes('[hidden]') };
   };
 
   const send = (res: ServerResponse, status: number, body: unknown, type = 'application/json'): void => {
@@ -312,9 +412,27 @@ export function startServer(opts: ServeOptions): Promise<Server> {
     const host = req.headers.host ?? '';
     // A web page elsewhere must never drive the test browser, so the page's own address is the only caller.
     const own = [`localhost:${opts.port}`, `127.0.0.1:${opts.port}`];
-    if (opts.host === '127.0.0.1' && !own.includes(host)) throw new Refused(403, 'open the run page at its own address');
+    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+    if (!lan && !own.includes(host)) throw new Refused(403, 'open the run page at its own address');
+    if (lan && local && !own.includes(host)) throw new Refused(403, 'open the run page at its own address');
     const url = new URL(req.url ?? '/', `http://${host}`);
     const path = url.pathname;
+
+    if (lan && !local) {
+      const cookie = /(?:^|;\s*)alice=([A-Za-z0-9_-]+)/.exec(req.headers.cookie ?? '')?.[1];
+      if (!cookie || !passes.has(cookie)) {
+        const typed = url.searchParams.get('code');
+        if (req.method === 'GET' && typed !== null && typed === code && failures < 5) {
+          const pass = randomBytes(24).toString('base64url');
+          passes.add(pass);
+          newCode();
+          res.writeHead(302, { location: '/', 'set-cookie': `alice=${pass}; HttpOnly; SameSite=Strict; Path=/` });
+          return void res.end();
+        }
+        if (typed !== null && ++failures >= 5) opts.print?.('Five wrong codes arrived; restart alice serve --lan to let another machine in.');
+        return send(res, 401, `<!doctype html><meta name="viewport" content="width=device-width"><title>alice</title><body style="font:16px system-ui;max-width:420px;margin:15vh auto;padding:0 16px"><h1>alice</h1><p>Type the code that alice prints in its terminal.</p><form><input name="code" inputmode="numeric" autofocus style="font:inherit;padding:6px"> <button style="font:inherit;padding:6px 14px">Open</button></form></body>`, 'text/html; charset=utf-8');
+      }
+    }
 
     if (req.method === 'POST') {
       const origin = req.headers.origin;
