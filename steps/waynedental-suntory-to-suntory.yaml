@@ -1,0 +1,91 @@
+name: Trial A, one Suntory seat on waynedental calls the other and both read active
+needs:
+  env: waynedental-live
+steps:
+  - do: Open Hero on waynedental in the caller's window
+    by: script
+    snippet: web.open
+    with:
+      url: https://waynedentalus0.hero.waynedental.cdhero.net/
+
+  - do: Sign in in the caller's window if the window asks
+    by: person
+    why: the sign-in sends a code to the tester's own mailbox
+    expect: Does the caller's window show Hero, signed in?
+
+  - do: Open Suntory in the caller's window
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: https://suntory.waynedental.cdapps.net/waynedentalus0/
+
+  - do: Take seat 1001 in the caller's window and wait for Ready
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "1001"
+
+  - do: Open Hero on waynedental in the answering window
+    by: script
+    snippet: web.open
+    with:
+      as: callee
+      url: https://waynedentalus0.hero.waynedental.cdhero.net/
+
+  - do: Sign in in the answering window if the window asks
+    by: person
+    why: the sign-in sends a code to the tester's own mailbox
+    expect: Does the answering window show Hero, signed in?
+
+  - do: Open Suntory in the answering window
+    by: script
+    snippet: suntory.open
+    with:
+      as: callee
+      suntoryUrl: https://suntory.waynedental.cdapps.net/waynedentalus0/
+
+  - do: Take seat 1000 in the answering window and wait for Ready
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      as: callee
+      seat: "1000"
+
+  - do: Call extension 1000 from the caller's window
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "1000"
+
+  - do: Answer the call in the answering window
+    by: script
+    snippet: suntory.answer
+    with:
+      as: callee
+
+  - do: Check that the caller's call reads active
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: active
+
+  - do: Check that the answering window's call reads active
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      as: callee
+      state: active
+
+  - do: Hang up from the caller's window
+    by: script
+    snippet: suntory.hangUp
+
+  - do: Give seat 1000 back
+    by: script
+    snippet: suntory.leaveSeat
+    with:
+      as: callee
+
+  - do: Give seat 1001 back
+    by: script
+    snippet: suntory.leaveSeat
