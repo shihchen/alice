@@ -95,6 +95,7 @@ const KEYS = `STEP FILE KEYS
   script step: one of snippet: <name> | api: http.request | security: <check>; with: { keys }; expect: { status, json, header, text }; save: <name>
   person step: why (reason a person does the step), say (words to speak), expect (one yes or no question), ask + save (a typed value)
   values: {{target.tenant}} {{target.heroUrl}} {{target.suntoryUrl}} {{target.ssoUrl}} {{target.phone1.id}} {{env.NAME}} {{<save name>.<value>}}
+  targets: tenant is the QA instance name as typed on the run page (the Practice ID is {{target.tenant}}us0); heroUrl, suntoryUrl and ssoUrl are whole addresses built from the tenant; phone1.id is an emulator number, a serial number or an iPhone id
   api step: with { url, method, headers, body, auth: "window main" }; a security step takes the same keys and sends the attack form of the call`;
 
 function brief(args: string[]): number {
