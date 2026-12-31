@@ -1,4 +1,4 @@
-import { redactBody, redactHeaders, redactUrl } from '../redact.js';
+import { redactBody, redactHeader, redactHeaders, redactNamed, redactUrl } from '../redact.js';
 import { loadSettings } from '../settings.js';
 import type { SnippetContext } from './registry.js';
 
@@ -42,8 +42,10 @@ export function requestOf(args: Record<string, unknown>): Sent {
 // An attack step belongs on a sandbox tenant; on a live tenant only a read goes out, unless the step says live: allowed.
 export function guard(ctx: SnippetContext, args: Record<string, unknown>, sent: Sent, attack: boolean): void {
   const url = sent.url.toLowerCase();
-  for (const refused of loadSettings().refusedTenants) if (url.includes(refused)) throw new Error(`alice never sends a request to ${refused}`);
-  const live = (ctx.vars.target as { live?: boolean } | undefined)?.live === true;
+  const settings = loadSettings();
+  for (const refused of settings.refusedTenants) if (url.includes(refused)) throw new Error(`alice never sends a request to ${refused}`);
+  // The address itself counts, so a step that names a live tenant by hand meets the same rule as a live run.
+  const live = (ctx.vars.target as { live?: boolean } | undefined)?.live === true || settings.liveTenants.some((t) => url.includes(t));
   if (attack && live && (sent.method ?? 'GET') !== 'GET' && args.live !== 'allowed') {
     throw new Error(`this security step sends ${sent.method} to a live tenant; alice sends only GET there unless the step says "live: allowed" under "with"`);
   }
@@ -58,12 +60,17 @@ export async function send(ctx: SnippetContext, sent: Sent): Promise<Reply> {
   let text: string;
   if (window) {
     const page = await ctx.session.page(window);
-    const res = await page.context().request.fetch(sent.url, { method, headers: sent.headers, data: sent.body, maxRedirects: 0, failOnStatusCode: false });
+    // Playwright's own error lists the request it sent, cookies included, so only its first line goes on.
+    const res = await page.context().request.fetch(sent.url, { method, headers: sent.headers, data: sent.body, maxRedirects: 0, failOnStatusCode: false }).catch((e: Error) => {
+      throw new Error(`${method} ${redactUrl(sent.url)} got no answer: ${e.message.split('\n')[0].replace(/^apiRequestContext\.fetch:\s*/, '')}`);
+    });
     status = res.status();
     headers = res.headers();
     text = await res.text().catch(() => '');
   } else {
-    const res = await fetch(sent.url, { method, headers: sent.headers, body: sent.body, redirect: 'manual' });
+    const res = await fetch(sent.url, { method, headers: sent.headers, body: sent.body, redirect: 'manual' }).catch((e: Error & { cause?: { code?: string; message?: string } }) => {
+      throw new Error(`${method} ${redactUrl(sent.url)} got no answer: ${e.cause?.code ?? e.cause?.message ?? e.message}`);
+    });
     status = res.status;
     headers = Object.fromEntries(res.headers);
     text = await res.text();
@@ -97,13 +104,13 @@ export function failedChecks(reply: Reply, expect: unknown): string[] {
   for (const [path, wanted] of Object.entries((e.json as Record<string, unknown>) ?? {})) {
     const got = at(reply.json, path);
     if (wanted === '*' ? got === undefined : JSON.stringify(got) !== JSON.stringify(wanted)) {
-      failed.push(`json ${path}: the answer holds ${got === undefined ? 'no value' : JSON.stringify(got)}; the step expects ${wanted === '*' ? 'any value' : JSON.stringify(wanted)}`);
+      failed.push(`json ${path}: the answer holds ${got === undefined ? 'no value' : JSON.stringify(redactNamed(path.split('.').at(-1) ?? '', got))}; the step expects ${wanted === '*' ? 'any value' : JSON.stringify(wanted)}`);
     }
   }
   for (const [name, wanted] of Object.entries((e.header as Record<string, unknown>) ?? {})) {
     const got = reply.headers[name.toLowerCase()];
     if (wanted === '*' ? got === undefined : got === undefined || !got.toLowerCase().includes(String(wanted).toLowerCase())) {
-      failed.push(`header ${name}: the answer sends ${got === undefined ? 'no such header' : `"${got}"`}; the step expects ${wanted === '*' ? 'the header' : `"${wanted}"`}`);
+      failed.push(`header ${name}: the answer sends ${got === undefined ? 'no such header' : `"${redactHeader(name, got)}"`}; the step expects ${wanted === '*' ? 'the header' : `"${wanted}"`}`);
     }
   }
   if (typeof e.text === 'string' && !reply.text.includes(e.text)) failed.push(`text: the answer does not contain "${e.text}"`);

@@ -296,10 +296,14 @@ describe('LiveRun', () => {
     expect(await run.end()).toMatchObject({ passed: false, skipped: [2] });
   });
 
-  it('leaves the run unpassed while a step has not run', async () => {
-    const run = live('  - { do: a, by: script, snippet: t.use }\n  - { do: b, by: script, snippet: t.use }\n');
-    await run.runStep(1);
-    expect((await run.end()).passed).toBe(false);
+  it('leaves the run unpassed while a step has not run, first or last', async () => {
+    const steps = '  - { do: a, by: script, snippet: t.use }\n  - { do: b, by: script, snippet: t.use }\n';
+    const one = live(steps);
+    await one.runStep(1);
+    expect((await one.end()).passed).toBe(false);
+    const two = live(steps);
+    await two.runStep(2);
+    expect((await two.end()).passed).toBe(false);
   });
 
   it('runs two commands one after the other, in the order they arrived', async () => {
@@ -309,12 +313,13 @@ describe('LiveRun', () => {
     expect(calls).toEqual(['use:{"id":1}', 'use:{"id":2}']);
   });
 
-  it('changes the doer and one value for a single try', async () => {
+  it('changes the doer and the values for a single try, and keeps the typed values out of the log', async () => {
     const run = live('  - { do: a, by: person, snippet: t.use, with: { id: 1, seat: x } }\n');
     calls.length = 0;
-    const entry = await run.runStep(1, { by: 'script', with: { id: 9 } });
-    expect(entry).toMatchObject({ planned: 'person', by: 'script', outcome: 'pass' });
-    expect(calls).toEqual(['use:{"id":9,"seat":"x"}']);
+    const entry = await run.runStep(1, { by: 'script', with: { id: 9, password: 'typed-secret-1' } });
+    expect(entry).toMatchObject({ planned: 'person', by: 'script', outcome: 'pass', changed: { by: 'script', with: ['id', 'password'] } });
+    expect(calls).toEqual(['use:{"id":9,"password":"typed-secret-1"}']);
+    expect(readFileSync(join(run.dir, 'run.jsonl'), 'utf8')).not.toContain('typed-secret-1');
   });
 
   it('refuses a command after the run has ended', async () => {

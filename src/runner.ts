@@ -5,6 +5,7 @@ import { MAIN, Session, type RecordOptions } from './session.js';
 import { findSnippet, type SnippetContext } from './snippets/registry.js';
 import { findTool, type ToolContext } from './tools/registry.js';
 import type { Ask, Doer, Mode, Outcome, Step, StepFile, StepResult } from './types.js';
+import { keys, sessions } from './vault.js';
 import { render } from './vars.js';
 
 export type ExplorerDoer = (step: Step, ctx: SnippetContext) => Promise<StepResult>;
@@ -43,6 +44,7 @@ export interface LiveRunOptions {
   record?: RecordOptions;
   vars?: Record<string, unknown>;
   start?: Record<string, unknown>;
+  from?: number;
 }
 
 export interface StepChange {
@@ -63,7 +65,7 @@ export interface StepEntry {
   error?: string;
   evidence: string[];
   save?: { name: string; value: unknown };
-  changed?: StepChange;
+  changed?: { by?: Doer; with?: string[] };
 }
 
 export interface ToolEntry {
@@ -102,6 +104,9 @@ export class LiveRun {
 
   constructor(readonly file: StepFile, private readonly opts: LiveRunOptions) {
     this.vars = opts.vars ?? {};
+    // A sign-in that an earlier run kept must never serve this run, which may point at another tenant.
+    keys.clear();
+    sessions.clear();
     this.log = new RunLog(opts.runsRoot, file.slug);
     this.session = opts.session ?? new Session({ headed: opts.headed, slowMoMs: opts.slowMoMs ?? 0, fresh: opts.fresh, record: opts.record });
     for (const name of file.tools) this.switches.set(name, { run: true, steps: new Set() });
@@ -157,7 +162,7 @@ export class LiveRun {
         else counts[entry.outcome]++;
       }
       // A run that started at step N answers for step N to the last step; the run before it answers for the earlier steps.
-      const first = Math.min(...this.last.keys());
+      const first = this.opts.from ?? 1;
       const covered = this.last.size > 0 && this.file.steps.every((_, i) => i + 1 < first || this.last.get(i + 1)?.outcome === 'pass');
       const passed = extra.aborted === undefined && extra.stoppedAt === undefined && covered;
       this.log.write({ kind: 'end', passed, counts, stoppedAt: extra.stoppedAt, aborted: extra.aborted, skipped: skipped.length > 0 ? skipped : undefined });
@@ -231,7 +236,7 @@ export class LiveRun {
   private async doStepNow(n: number, change?: StepChange): Promise<StepEntry> {
     const base = this.stepAt(n);
     const planned: Step = change
-      ? { ...base, by: change.by ?? base.by, then: change.by ? undefined : base.then, with: change.with ? { ...base.with, ...change.with } : base.with }
+      ? { ...base, by: change.by ?? base.by, then: change.by ? undefined : base.then, with: change.with ?? base.with }
       : base;
     const attempt = this.nextAttempt(n);
     this.running = n;
@@ -280,7 +285,8 @@ export class LiveRun {
         error: outcome === 'fail' ? done.result.note : undefined,
         evidence,
         save: saved ? { name: planned.save!, value: done.result.value } : undefined,
-        changed: change,
+        // The values of a one-try change stay out of the log: a tester may have typed a password there.
+        changed: change ? { by: change.by, with: change.with ? Object.keys(change.with) : undefined } : undefined,
       };
       this.record(entry);
       return entry;
@@ -302,6 +308,7 @@ export async function run(file: StepFile, opts: RunOptions): Promise<RunSummary>
     runsRoot: opts.runsRoot, headed: opts.headed, fresh: opts.fresh, slowMoMs: opts.mode === 'slow' ? opts.pauseMs : 0,
     ask: opts.ask, print: opts.print, explorer: opts.explorer, session: opts.session, vars,
     start: { from: opts.from, mode: opts.mode },
+    from: opts.from,
   });
   if (opts.from > 1) live.log.write({ kind: 'carried', vars });
   let stoppedAt: number | undefined;

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserContext, Page, Request } from 'playwright';
 import { redactBody, redactHeaders, redactUrl } from './redact.js';
+import { loadSettings } from './settings.js';
 
 export const MAIN = 'main';
 
@@ -37,7 +38,7 @@ export class Session {
   private calls: Call[] = [];
   private reading: Promise<void>[] = [];
 
-  constructor(private readonly opts: { headed: boolean; slowMoMs: number; fresh?: boolean; record?: RecordOptions }) {}
+  constructor(private readonly opts: { headed: boolean; slowMoMs: number; fresh?: boolean; record?: RecordOptions; refused?: string[] }) {}
 
   // Each name gets its own browser profile, so two names can sign in as two people or hold two phone seats.
   async page(name: string = MAIN): Promise<Page> {
@@ -53,7 +54,8 @@ export class Session {
       headless: !this.opts.headed,
       slowMo: this.opts.slowMoMs,
       // Chromium refuses a softphone's microphone request on a machine with no capture device; the fake device sends a test tone.
-      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+      // The last rule keeps every refused tenant's servers unreachable from a window, whether a step, a link or a redirect names them.
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--host-resolver-rules=${(this.opts.refused ?? loadSettings().refusedTenants).map((t) => `MAP *${t}* ~NOTFOUND`).join(', ')}`],
       permissions: ['microphone'],
       viewport: { width: 1600, height: 1000 },
     });

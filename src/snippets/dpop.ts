@@ -2,7 +2,7 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from '
 import { redactBody } from '../redact.js';
 import { keys, sessions, type TokenSession } from '../vault.js';
 import { guard } from './call.js';
-import { pageName, snippet, text, type SnippetContext, type SnippetReturn } from './registry.js';
+import { allowed, pageName, snippet, text, type SnippetContext, type SnippetReturn } from './registry.js';
 import { securityCheck } from './security.js';
 
 const b64 = (data: Buffer | string): string => Buffer.from(data).toString('base64url');
@@ -113,7 +113,7 @@ snippet(
       page.context().on('response', (r) => seen(r.headers().location ?? ''));
       page.on('framenavigated', (f) => seen(f.url()));
     });
-    await page.goto(authorize).catch(() => undefined);
+    await page.goto(allowed(authorize)).catch(() => undefined);
     const back = new URL(await landed);
     if (back.searchParams.get('state') !== state) throw new Error('the sign-in came back with another state value');
     const code = back.searchParams.get('code');

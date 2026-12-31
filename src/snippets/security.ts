@@ -64,6 +64,7 @@ securityCheck('plain-http', 'Send the call over http:// and expect a refusal or 
   const sent = requestOf(args);
   guard(ctx, args, sent, true);
   const plain = sent.url.replace(/^https:/, 'http:');
+  guard(ctx, args, { url: plain, method: 'GET' }, true);
   let reply: Reply;
   try {
     reply = await send(ctx, { url: plain, method: 'GET' });
@@ -79,7 +80,7 @@ securityCheck('plain-http', 'Send the call over http:// and expect a refusal or 
 
 securityCheck('headers', 'Check that the answer carries the headers that the step lists. with: url, auth, expect { header }', async (ctx, args) => {
   const sent = requestOf(args);
-  guard(ctx, args, sent, false);
+  guard(ctx, args, sent, true);
   const expect = (args.expect as Record<string, unknown> | undefined) ?? { header: { 'strict-transport-security': '*', 'x-content-type-options': 'nosniff' } };
   return judge(await send(ctx, sent), expect, 'Security check: the answer carries the expected headers');
 });

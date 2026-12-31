@@ -161,6 +161,8 @@ steps:
   - { do: Write on live, by: script, security: no-token, with: { url: "${base}/x", method: POST, body: { a: 1 } } }
   - { do: Read on live, by: script, security: no-token, with: { url: "${base}/x" } }
   - { do: Refused tenant, by: script, api: http.request, with: { url: "https://hendersondentalus0.example.test/x" } }
+  - { do: Headers check with a write, by: script, security: headers, with: { url: "${base}/x", method: DELETE } }
+  - { do: Refused tenant in a window, by: script, snippet: web.open, with: { url: "https://hendersondentalus0.example.test/" } }
 `, 'steps/guards.yaml');
     strict = true;
     const session = new Session({ headed: false, slowMoMs: 0 });
@@ -172,6 +174,21 @@ steps:
     expect((await live.runStep(1)).error).toContain('sends only GET there');
     expect((await live.runStep(2)).outcome).toBe('pass');
     expect((await live.runStep(3)).error).toContain('never sends a request to hendersondental');
+    expect((await live.runStep(4)).error).toContain('sends only GET there');
+    expect((await live.runStep(5)).error).toContain('never opens hendersondental');
     await live.end();
+
+    // The address alone marks a live tenant, in a run whose targets are a sandbox.
+    const sandbox = new LiveRun(parseStepFile(`name: Hand-written live address
+steps:
+  - { do: Delete on a live address, by: script, security: no-token, with: { url: "https://suntory.waynedental.example.test/x", method: DELETE } }
+`, 'steps/guards2.yaml'), {
+      runsRoot: mkdtempSync(join(tmpdir(), 'alice-sec-')), headed: false, session, print: () => undefined,
+      ask: { enter: async () => undefined, text: async () => '', choice: async () => 'yes' },
+      vars: { target: { tenant: 'shihchen419', live: false } },
+    });
+    expect((await sandbox.runStep(1)).error).toContain('sends only GET there');
+    await sandbox.end();
+    await session.close();
   });
 });

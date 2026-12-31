@@ -83,6 +83,10 @@ interface Active {
   targets: Targets;
   auto: number | undefined;
   lines: string[];
+  // Steps that a click has sent and the run has not finished; a second click meets a refusal while one is here.
+  waiting: number;
+  // Where "Add to step file" put new steps, so the run's step numbers still find their step on disk.
+  added: Array<{ after: number; count: number }>;
 }
 
 export function startServer(opts: ServeOptions): Promise<Server> {
@@ -176,6 +180,10 @@ export function startServer(opts: ServeOptions): Promise<Server> {
     };
   };
 
+  // The run page numbers steps as the run loaded them; steps added to the file since then shift the later ones on disk.
+  const onDisk = (rel: string, n: number): number =>
+    n + (active?.rel === rel ? active.added.filter((x) => x.after < n).reduce((sum, x) => sum + x.count, 0) : 0);
+
   const need = (): Active => {
     if (!active || active.live.summary) throw new Refused(409, 'no run is open; press Start run first');
     return active;
@@ -204,7 +212,9 @@ export function startServer(opts: ServeOptions): Promise<Server> {
     changed();
     try {
       for (let n = 1; n <= to && a.auto !== undefined && !a.live.summary; n++) {
-        if (a.live.last.get(n)?.outcome === 'pass') continue;
+        const before = a.live.last.get(n)?.outcome;
+        // A step that the tester skipped stays skipped.
+        if (before === 'pass' || before === 'skip') continue;
         const entry = await a.live.runStep(n);
         // Later steps build on this one, so the row of steps stops here.
         if (entry.outcome === 'fail') break;
@@ -237,30 +247,36 @@ export function startServer(opts: ServeOptions): Promise<Server> {
         start: { from: 1, mode: 'page', targets, live },
       });
       run.on(changed);
-      active = { rel, file, live: run, ask, targets, auto: undefined, lines };
+      active = { rel, file, live: run, ask, targets, auto: undefined, lines, waiting: 0, added: [] };
       return { dir: relative(runsRoot, run.dir) };
     },
     step(body) {
       const a = need();
       const n = stepNumber(a, body.n);
-      if (body.action === 'skip') return void a.live.skip(n).catch(() => undefined);
+      // A double click must never run a step twice: a second call or a second API create would act on the tenant.
+      if (a.live.running !== undefined || a.auto !== undefined || a.waiting > 0) throw new Refused(409, 'another step is running');
+      a.waiting++;
+      if (body.action === 'skip') return void a.live.skip(n).catch(() => undefined).finally(() => a.waiting--);
       const answer = body.answer ?? body.text;
-      if (answer !== undefined) {
-        if (a.live.running !== undefined || a.auto !== undefined) throw new Refused(409, 'another step is running');
-        a.ask.preset = String(answer);
-      }
-      void a.live.runStep(n, changeOf(body)).catch(() => undefined).finally(() => (a.ask.preset = undefined));
+      if (answer !== undefined) a.ask.preset = String(answer);
+      void a.live.runStep(n, changeOf(body)).catch(() => undefined).finally(() => {
+        a.ask.preset = undefined;
+        a.waiting--;
+      });
     },
     'run-to'(body) {
       const a = need();
-      if (a.auto !== undefined || a.live.running !== undefined) throw new Refused(409, 'steps are already running');
+      if (a.auto !== undefined || a.live.running !== undefined || a.waiting > 0) throw new Refused(409, 'steps are already running');
       void auto(a, stepNumber(a, body.n)).catch(() => undefined);
     },
     stop() {
       need().auto = undefined;
     },
     answer(body) {
-      need().ask.answer(String(body.answer ?? body.text ?? ''));
+      const a = need();
+      // The answer names its step, so a second click on Yes never answers the step that asks next.
+      if (body.n !== a.live.running) throw new Refused(409, `step ${body.n} does not wait for an answer`);
+      a.ask.answer(String(body.answer ?? body.text ?? ''));
     },
     async tool(body) {
       const a = need();
@@ -279,11 +295,12 @@ export function startServer(opts: ServeOptions): Promise<Server> {
       return a.live.end();
     },
     'save-step'(body) {
-      const { path } = fileAt(body.file);
+      const { rel, path } = fileAt(body.file);
       const doc = parseDocument(readFileSync(path, 'utf8'));
       const file = loadStepFile(path);
-      const n = body.n as number;
-      if (!Number.isInteger(n) || n < 1 || n > file.steps.length) throw new Refused(400, `the step file has no step ${n}`);
+      if (!Number.isInteger(body.n) || body.n < 1) throw new Refused(400, `the step file has no step ${body.n}`);
+      const n = onDisk(rel, body.n as number);
+      if (n > file.steps.length) throw new Refused(400, `the step file has no step ${body.n}`);
       const change = changeOf(body);
       if (!change) throw new Refused(400, 'nothing to save');
       if (change.by) doc.setIn(['steps', n - 1, 'by'], change.by);
@@ -324,8 +341,8 @@ export function startServer(opts: ServeOptions): Promise<Server> {
     const { rel, path } = fileAt(body.file);
     const file = loadStepFile(path);
     const n = body.n as number;
-    if (!Number.isInteger(n) || n < 1 || n > file.steps.length) throw new Refused(400, `the step file has no step ${n}`);
     const mine = active?.rel === rel ? active : undefined;
+    if (!Number.isInteger(n) || n < 1 || n > (mine?.file ?? file).steps.length) throw new Refused(400, `the step file has no step ${n}`);
     const dir = mine?.live.dir ?? latestRunDir(runsRoot, file.slug, file.path);
     const capture = typeof body.capture === 'string' ? basename(body.capture) : '';
     if (!dir || !capture.endsWith('.network.json') || !existsSync(join(dir, capture))) throw new Refused(404, 'no such capture');
@@ -372,7 +389,8 @@ export function startServer(opts: ServeOptions): Promise<Server> {
 
     const doc = parseDocument(readFileSync(path, 'utf8'));
     const list = doc.get('steps') as { items: unknown[] };
-    list.items.splice(n, 0, ...steps.map((s) => doc.createNode(s)));
+    const earlier = mine ? mine.added.filter((x) => x.after === n).reduce((sum, x) => sum + x.count, 0) : 0;
+    list.items.splice(onDisk(rel, n) + earlier, 0, ...steps.map((s) => doc.createNode(s)));
     const text = doc.toString({ lineWidth: 0 });
     writeFileSync(`${path}.tmp`, text);
     try {
@@ -383,6 +401,7 @@ export function startServer(opts: ServeOptions): Promise<Server> {
       rmSync(`${path}.tmp`, { force: true });
     }
     writeFileSync(path, text);
+    mine?.added.push({ after: n, count: steps.length });
     return { added: steps.length, after: n, hidden: JSON.stringify(request).includes('[hidden]') };
   };
 

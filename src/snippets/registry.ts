@@ -1,4 +1,5 @@
 import type { Session } from '../session.js';
+import { loadSettings } from '../settings.js';
 
 export interface SnippetContext {
   session: Session;
@@ -31,6 +32,12 @@ export function findSnippet(name: string): Snippet | undefined {
 
 export function listSnippets(): Snippet[] {
   return [...snippets.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// A browser step that names a refused tenant fails with a sentence, before the window tries the address.
+export function allowed(url: string): string {
+  for (const refused of loadSettings().refusedTenants) if (url.toLowerCase().includes(refused)) throw new Error(`alice never opens ${refused}`);
+  return url;
 }
 
 export function pageName(args: Record<string, unknown>): string {

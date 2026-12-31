@@ -1,8 +1,8 @@
-import { pageName, snippet, text } from './registry.js';
+import { allowed, pageName, snippet, text } from './registry.js';
 
 snippet('web.open', 'Open a web address in the browser. with: url', async (ctx, args) => {
   const page = await ctx.session.page(pageName(args));
-  await page.goto(text(args, 'url'));
+  await page.goto(allowed(text(args, 'url')));
 });
 
 snippet('web.click', 'Click the element that shows a text, or matches a selector. with: text or selector', async (ctx, args) => {

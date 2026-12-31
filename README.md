@@ -127,7 +127,8 @@ steps:
   unpassed.
 - Alice checks `needs: { browser, mobile }` against the targets before a run starts. Alice reads
   `covers:` and the other `needs:` lines and shows them in the library.
-- `alice run` takes the targets as `--tenant <name>` and `--target <name>=<value>`.
+- `alice run` takes the targets as `--tenant <name>` and `--target <name>=<value>`. On a live tenant
+  `alice run` asks for a typed yes, or takes `--confirm-live`.
 
 ## API steps
 
@@ -181,7 +182,9 @@ and trades the code for tokens with a key that alice makes. Alice keeps the key 
 memory only. `steps/dpop-renewal-refusals.yaml` is the worked example for PHONE-515 and PHONE-517.
 
 On a live tenant alice sends a security step only as GET, unless the step says `live: allowed`
-under `with:`. Run attack step files on a sandbox QA instance.
+under `with:`. An address that names a live tenant counts as live in every run. Run attack step
+files on a sandbox QA instance. Chromium itself cannot reach a refused tenant's servers from a test
+window.
 
 ## Your own snippets, checks and step tools
 

@@ -76,7 +76,7 @@ export function targetProblems(file: StepFile, t: Targets, settings: Settings): 
 }
 
 export function isLive(t: Targets, settings: Settings): boolean {
-  const all = [t.tenant, t.heroUrl, t.suntoryUrl, t.ssoUrl].filter(Boolean).join(' ').toLowerCase();
+  const all = [t.tenant, t.heroUrl, t.suntoryUrl, t.ssoUrl, ...Object.values(t.extra)].filter(Boolean).join(' ').toLowerCase();
   return settings.liveTenants.some((live) => all.includes(live));
 }
 

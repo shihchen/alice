@@ -24,6 +24,7 @@ const HELP = `alice: run a step file whose steps a script, a person or the Explo
       --from <n>  start at step n, with the values the last run saved
       --headless  hide the browser
       --fresh     forget the saved sign-in and start with an empty browser profile
+      --confirm-live           start a run against a live tenant without the typed yes
       --tenant <name>          the browser target; steps read {{target.tenant}}, {{target.heroUrl}}, {{target.suntoryUrl}}
       --target <name>=<value>  one more target, such as phone1=emulator-5554; steps read {{target.phone1.id}}
   alice serve [--port <n>] [--steps <dir>] [--runs <dir>] [--headless] [--lan]
@@ -101,6 +102,7 @@ async function runCommand(args: string[]): Promise<number> {
   let headed = true;
   let fresh = false;
   let runsRoot = 'runs';
+  let confirmLive = false;
   const rawTargets: { tenant?: string; heroUrl?: string; suntoryUrl?: string; ssoUrl?: string; devices: Array<{ name: string; kind: string; id: string }>; extra: Record<string, string> } = { devices: [], extra: {} };
 
   for (let i = 0; i < args.length; i++) {
@@ -114,6 +116,7 @@ async function runCommand(args: string[]): Promise<number> {
     else if (a === '--from') from = Number(args[++i]);
     else if (a === '--runs') runsRoot = args[++i];
     else if (a === '--tenant') rawTargets.tenant = args[++i];
+    else if (a === '--confirm-live') confirmLive = true;
     else if (a === '--target') {
       const [name, ...value] = (args[++i] ?? '').split('=');
       if (!name || value.length === 0) return usage('--target needs name=value');
@@ -137,10 +140,16 @@ async function runCommand(args: string[]): Promise<number> {
   const targets = cleanTargets(rawTargets);
   const problems = targetProblems(file, targets, loadSettings());
   if (problems.length > 0) return usage(`${problems.join('\n')}\nName the targets with --tenant <name> and --target <name>=<value>.`);
+  const live = isLive(targets, loadSettings());
+  if (live && !confirmLive) {
+    if (!process.stdin.isTTY) return usage('this target is a live tenant; add --confirm-live to run against live data');
+    const typed = await terminalAsk().text(`"${targets.tenant ?? 'This target'}" is a LIVE tenant. Steps will act on live data. Type yes to start: `);
+    if (typed.trim().toLowerCase() !== 'yes') return usage('alice did not start the run');
+  }
   // An abandoned prompt lets Node exit by itself; this makes that exit a failure.
   process.exitCode = 1;
   console.log(`${file.name}: ${file.steps.length} steps`);
-  const summary = await run(file, { mode, pauseMs, from, runsRoot, headed, fresh, target: targetVars(targets, isLive(targets, loadSettings())), ask: terminalAsk(), print: (line) => console.log(line) });
+  const summary = await run(file, { mode, pauseMs, from, runsRoot, headed, fresh, target: targetVars(targets, live), ask: terminalAsk(), print: (line) => console.log(line) });
 
   const c = summary.counts;
   const verdict = summary.passed ? 'PASSED' : summary.stoppedAt ? `STOPPED at step ${summary.stoppedAt}` : 'FINISHED with open answers';

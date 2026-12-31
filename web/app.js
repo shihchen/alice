@@ -47,11 +47,22 @@ async function get(path) {
 }
 
 async function post(action, body = {}) {
+  // Every button rests until the server has answered and the page has drawn again, so a double click sends one request.
+  for (const b of document.querySelectorAll('button')) b.disabled = true;
+  try {
+    return await postOnce(action, body);
+  } finally {
+    lastJson = '';
+    if (document.body.dataset.page === 'run') await refreshRun().catch(() => undefined);
+  }
+}
+
+async function postOnce(action, body = {}) {
   const res = await fetch(`/api/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const out = await res.json().catch(() => ({}));
   if (res.status === 409 && out.needsLiveConfirm) {
     const tenant = body.targets?.tenant ?? 'this tenant';
-    if (confirm(`"${tenant}" is a LIVE tenant. Steps will act on live data. Start the run?`)) return post(action, { ...body, confirmLive: true });
+    if (confirm(`"${tenant}" is a LIVE tenant. Steps will act on live data. Start the run?`)) return postOnce(action, { ...body, confirmLive: true });
     return undefined;
   }
   if (!res.ok) {
@@ -327,7 +338,7 @@ function card(s) {
   let act = [];
   if (S.live) {
     if (waiting) {
-      const reply = (answer) => post('answer', { answer });
+      const reply = (answer) => post('answer', { n, answer });
       act = waiting.kind === 'choice' ? [h('span', { class: 'expect' }, waiting.prompt), answerButtons(reply)]
         : waiting.kind === 'text' ? [field(`ans:${n}`, '', { placeholder: waiting.prompt, class: 'grow' }), h('button', { class: 'primary', onclick: () => { reply(draft(`ans:${n}`)); drafts.delete(`ans:${n}`); } }, 'Send')]
         : [h('button', { class: 'primary', onclick: () => reply('') }, 'Continue')];

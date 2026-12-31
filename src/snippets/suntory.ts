@@ -1,5 +1,5 @@
 import type { Locator, Page } from 'playwright';
-import { pageName, snippet, text, type SnippetContext } from './registry.js';
+import { allowed, pageName, snippet, text, type SnippetContext } from './registry.js';
 
 // Ported from automated-testing feature/curve-phones: SsoLoginPage, SuntoryCallPopPanel, SuntoryPhonePanel, SuntorySeat.
 const ID = {
@@ -82,7 +82,7 @@ snippet(
   'Sign in through Curve Directory and open Suntory. with: heroUrl, suntoryUrl, username, password, as',
   async (ctx, args) => {
     const page = await pageOf(ctx, args);
-    await page.goto(text(args, 'heroUrl'));
+    await page.goto(allowed(text(args, 'heroUrl')));
     await at(page, ID.loginUsername).waitFor({ timeout: 60_000 });
     await at(page, ID.loginUsername).fill(text(args, 'username'));
     await at(page, ID.loginSubmit).click();
@@ -96,14 +96,14 @@ snippet(
     if (outcome === 'stuck') throw new Error('the sign-in page neither let the user in nor showed an error within 30 seconds');
 
     await page.waitForLoadState('domcontentloaded');
-    await page.goto(`${text(args, 'suntoryUrl').replace(/\/?$/, '/')}operatory/daily`);
+    await page.goto(`${allowed(text(args, 'suntoryUrl')).replace(/\/?$/, '/')}operatory/daily`);
     await page.locator('button.user-button:visible, button.user-icon-button:visible').first().waitFor({ timeout: 60_000 });
   },
 );
 
 snippet('suntory.open', 'Open Suntory in a window that is already signed in. with: suntoryUrl, as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
-  await page.goto(`${text(args, 'suntoryUrl').replace(/\/?$/, '/')}operatory/daily`);
+  await page.goto(`${allowed(text(args, 'suntoryUrl')).replace(/\/?$/, '/')}operatory/daily`);
   await page.locator('button.user-button:visible, button.user-icon-button:visible').first().waitFor({ timeout: 60_000 });
 });
 

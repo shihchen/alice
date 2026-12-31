@@ -110,8 +110,10 @@ describe('the alice server', () => {
     expect((await post('start', { file: 'served.yaml', targets: { extra: { stubUrl } } })).status).toBe(200);
     expect((await post('switch', { tool: 'network', on: true })).status).toBe(200);
 
-    await post('step', { n: 1, action: 'run' });
-    await until((s) => lastOf(s, 1)?.outcome === 'pass', 'step 1 passes');
+    const [first, second] = await Promise.all([post('step', { n: 1, action: 'run' }), post('step', { n: 1, action: 'run' })]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    await until((s) => lastOf(s, 1)?.outcome === 'pass' && s.running === undefined, 'step 1 passes');
+    expect((await state()).entries.filter((e: any) => e.kind === 'step' && e.n === 1)).toHaveLength(1);
     await post('step', { n: 2, action: 'run' });
     let s = await until((x) => lastOf(x, 2)?.outcome === 'pass', 'step 2 passes');
     expect(lastOf(s, 1).evidence).toEqual(['step-001.png']);
@@ -129,6 +131,12 @@ describe('the alice server', () => {
     const index = calls.findIndex((c) => c.url.includes('/api/seat'));
     const made = await post('make-step', { file: 'served.yaml', n: 2, capture: captures[0], index, api: true, checks: ['no-token', 'headers'] });
     expect(made.body).toMatchObject({ added: 3, after: 2, hidden: true });
+    expect((await post('save-step', { file: 'served.yaml', n: 5, with: { text: 'moved with its step' } })).body).toEqual({ saved: true });
+    const { loadStepFile } = await import('../src/stepfile.js');
+    const onDisk = loadStepFile(join(stepsDir, 'served.yaml')).steps;
+    expect(onDisk).toHaveLength(8);
+    expect(onDisk[7]).toMatchObject({ do: 'Check a text that the page never shows', with: { text: 'moved with its step' } });
+    expect(onDisk[6].do).toBe('Name the seat');
     const text2 = readFileSync(join(stepsDir, 'served.yaml'), 'utf8');
     expect(text2).toContain('url: "{{target.stubUrl}}/api/seat?access_token=%5Bhidden%5D"');
     expect(text2).toContain('security: no-token');
@@ -145,14 +153,15 @@ describe('the alice server', () => {
     expect((await post('tool', { tool: 'note', n: 4, input: { text: 'the seat list looked slow' } })).status).toBe(200);
     expect((await post('tool', { tool: 'screenshot', n: 4, input: { text: 'while waiting' } })).body.files[0]).toMatch(/^step-004\.shot-\d{6}\.png$/);
     expect((await post('tool', { tool: 'note', n: 4, input: { text: ' ' } })).status).toBe(400);
-    await post('answer', { text: 'Front Desk' });
+    expect((await post('answer', { n: 3, text: 'late second click' })).status).toBe(409);
+    await post('answer', { n: 4, text: 'Front Desk' });
     s = await until((x) => lastOf(x, 5)?.outcome === 'fail' && x.auto === undefined, 'step 5 fails and the row of steps stops');
     expect(lastOf(s, 5).error).toContain('Front Desk never shows');
     expect(s.entries.filter((e: any) => e.kind === 'tool' && e.n === 4).map((e: any) => e.tool)).toEqual(expect.arrayContaining(['note', 'screenshot']));
 
     await post('step', { n: 5, action: 'run', with: { text: 'seat 1001' } });
     s = await until((x) => lastOf(x, 5)?.outcome === 'pass', 'step 5 passes with a changed value');
-    expect(lastOf(s, 5)).toMatchObject({ attempt: 2, changed: { with: { text: 'seat 1001' } } });
+    expect(lastOf(s, 5)).toMatchObject({ attempt: 2, changed: { with: ['text'] } });
 
     const end = await post('end');
     expect(end.body).toMatchObject({ passed: true, counts: { pass: 5, fail: 0 } });
