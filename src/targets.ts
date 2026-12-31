@@ -14,16 +14,18 @@ export interface Targets {
   tenant?: string;
   heroUrl?: string;
   suntoryUrl?: string;
+  ssoUrl?: string;
   devices: Device[];
   extra: Record<string, string>;
 }
 
 export const DEVICE_KINDS = ['Android emulator', 'real Android', 'iOS Simulator', 'real iPhone', 'other'] as const;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const RESERVED = new Set(['tenant', 'heroUrl', 'suntoryUrl']);
+const RESERVED = new Set(['tenant', 'heroUrl', 'suntoryUrl', 'ssoUrl', 'live']);
 
-export function addressesOf(tenant: string): { heroUrl: string; suntoryUrl: string } {
+export function addressesOf(tenant: string): { heroUrl: string; suntoryUrl: string; ssoUrl: string } {
   return {
+    ssoUrl: `https://sso.${tenant}.cdhero.net`,
     heroUrl: `https://${tenant}us0.hero.${tenant}.cdhero.net/`,
     suntoryUrl: `https://suntory.${tenant}.cdapps.net/${tenant}us0/`,
   };
@@ -38,15 +40,16 @@ export function cleanTargets(raw: any): Targets {
     .filter((d: Device) => d.id !== '');
   const extra: Record<string, string> = {};
   for (const [k, v] of Object.entries((raw?.extra as Record<string, unknown>) ?? {})) if (text(v)) extra[k.trim()] = String(v).trim();
-  return { tenant, heroUrl: text(raw?.heroUrl) ?? built?.heroUrl, suntoryUrl: text(raw?.suntoryUrl) ?? built?.suntoryUrl, devices, extra };
+  return { tenant, heroUrl: text(raw?.heroUrl) ?? built?.heroUrl, suntoryUrl: text(raw?.suntoryUrl) ?? built?.suntoryUrl, ssoUrl: text(raw?.ssoUrl) ?? built?.ssoUrl, devices, extra };
 }
 
-export function targetVars(t: Targets): Record<string, unknown> {
-  const vars: Record<string, unknown> = { ...t.extra };
+export function targetVars(t: Targets, live = false): Record<string, unknown> {
+  const vars: Record<string, unknown> = { ...t.extra, live };
   for (const d of t.devices) vars[d.name] = { kind: d.kind, id: d.id };
   if (t.tenant) vars.tenant = t.tenant;
   if (t.heroUrl) vars.heroUrl = t.heroUrl;
   if (t.suntoryUrl) vars.suntoryUrl = t.suntoryUrl;
+  if (t.ssoUrl) vars.ssoUrl = t.ssoUrl;
   return vars;
 }
 
@@ -59,7 +62,7 @@ export function targetProblems(file: StepFile, t: Targets, settings: Settings): 
   }
   for (const name of new Set(names)) if (names.filter((n) => n === name).length > 1) problems.push(`two targets share the name "${name}"`);
 
-  const all = [t.tenant, t.heroUrl, t.suntoryUrl, ...Object.values(t.extra)].filter(Boolean).join(' ').toLowerCase();
+  const all = [t.tenant, t.heroUrl, t.suntoryUrl, t.ssoUrl, ...Object.values(t.extra)].filter(Boolean).join(' ').toLowerCase();
   for (const refused of settings.refusedTenants) if (all.includes(refused)) problems.push(`alice never runs against ${refused}`);
 
   const vars = targetVars(t);
@@ -73,7 +76,7 @@ export function targetProblems(file: StepFile, t: Targets, settings: Settings): 
 }
 
 export function isLive(t: Targets, settings: Settings): boolean {
-  const all = [t.tenant, t.heroUrl, t.suntoryUrl].filter(Boolean).join(' ').toLowerCase();
+  const all = [t.tenant, t.heroUrl, t.suntoryUrl, t.ssoUrl].filter(Boolean).join(' ').toLowerCase();
   return settings.liveTenants.some((live) => all.includes(live));
 }
 

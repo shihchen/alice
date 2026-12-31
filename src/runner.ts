@@ -363,7 +363,8 @@ async function doStep(doer: Doer, step: Step, ctx: SnippetContext, opts: Deps): 
   if (doer === 'script') {
     const found = findSnippet(step.snippet ?? '');
     if (!found) throw new Error(`no snippet is named "${step.snippet}"`);
-    const out = (await found.run(ctx, step.with ?? {})) ?? {};
+    const args = typeof step.expect === 'object' ? { ...step.with, expect: step.expect } : (step.with ?? {});
+    const out = (await found.run(ctx, args)) ?? {};
     return { outcome: 'pass', value: out.value, evidenceText: out.evidenceText };
   }
 
@@ -378,13 +379,13 @@ async function doStep(doer: Doer, step: Step, ctx: SnippetContext, opts: Deps): 
     if (typed === '') return { outcome: 'fail', note: 'the person typed no answer' };
     return { outcome: 'pass', value: typed };
   }
-  const answer = await opts.ask.choice(`  ${step.expect ?? 'Did the step work?'}`);
+  const answer = await opts.ask.choice(`  ${typeof step.expect === 'string' ? step.expect : 'Did the step work?'}`);
   if (answer === 'yes') return { outcome: 'pass' };
   if (answer === 'no') return { outcome: 'fail', note: 'the person answered no' };
   return { outcome: 'not-sure', note: 'the person answered not sure' };
 }
 
-const PLAIN_KEYS = new Set(['url', 'selector', 'text', 'method', 'expectStatus', 'as', 'from', 'seat', 'state', 'destination', 'heroUrl', 'suntoryUrl', 'timeoutMs']);
+const PLAIN_KEYS = new Set(['url', 'selector', 'text', 'method', 'expectStatus', 'as', 'from', 'seat', 'state', 'destination', 'heroUrl', 'suntoryUrl', 'ssoUrl', 'timeoutMs', 'auth', 'expect', 'session', 'key', 'clientId', 'redirectUri', 'scopes', 'otherTenant', 'names', 'skip', 'live']);
 
 // A tool's error message can quote what the step sent, such as a typed password or a token header.
 function redact(message: string, args: Record<string, unknown> | undefined, vars: Record<string, unknown>): string {

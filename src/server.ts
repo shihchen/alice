@@ -218,7 +218,7 @@ export function startServer(opts: ServeOptions): Promise<Server> {
       const run = new LiveRun(file, {
         runsRoot, headed: opts.headed, fresh: body.fresh === true, ask, record: opts.settings.network,
         print: (line) => void lines.push(line),
-        vars: { target: targetVars(targets) },
+        vars: { target: targetVars(targets, live) },
         start: { from: 1, mode: 'page', targets, live },
       });
       run.on(changed);

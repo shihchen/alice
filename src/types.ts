@@ -9,7 +9,7 @@ export interface Step {
   with?: Record<string, unknown>;
   then?: Doer[];
   say?: string;
-  expect?: string;
+  expect?: string | Record<string, unknown>;
   save?: string;
   why?: string;
   ask?: string;

@@ -8,7 +8,7 @@ import { startServer } from './server.js';
 import { loadSettings } from './settings.js';
 import './snippets/index.js';
 import './tools/index.js';
-import { cleanTargets, targetProblems, targetVars } from './targets.js';
+import { cleanTargets, isLive, targetProblems, targetVars } from './targets.js';
 import { findSnippet, listSnippets } from './snippets/registry.js';
 import { loadStepFile, StepFileError, whoIsNeeded } from './stepfile.js';
 import type { Answer, Ask, Mode } from './types.js';
@@ -97,7 +97,7 @@ async function runCommand(args: string[]): Promise<number> {
   let headed = true;
   let fresh = false;
   let runsRoot = 'runs';
-  const rawTargets: { tenant?: string; heroUrl?: string; suntoryUrl?: string; devices: Array<{ name: string; kind: string; id: string }>; extra: Record<string, string> } = { devices: [], extra: {} };
+  const rawTargets: { tenant?: string; heroUrl?: string; suntoryUrl?: string; ssoUrl?: string; devices: Array<{ name: string; kind: string; id: string }>; extra: Record<string, string> } = { devices: [], extra: {} };
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -113,7 +113,7 @@ async function runCommand(args: string[]): Promise<number> {
     else if (a === '--target') {
       const [name, ...value] = (args[++i] ?? '').split('=');
       if (!name || value.length === 0) return usage('--target needs name=value');
-      if (name === 'heroUrl' || name === 'suntoryUrl') rawTargets[name] = value.join('=');
+      if (name === 'heroUrl' || name === 'suntoryUrl' || name === 'ssoUrl') rawTargets[name] = value.join('=');
       else if (/^phone\d*$/.test(name)) rawTargets.devices.push({ name, kind: 'other', id: value.join('=') });
       else rawTargets.extra[name] = value.join('=');
     }
@@ -136,7 +136,7 @@ async function runCommand(args: string[]): Promise<number> {
   // An abandoned prompt lets Node exit by itself; this makes that exit a failure.
   process.exitCode = 1;
   console.log(`${file.name}: ${file.steps.length} steps`);
-  const summary = await run(file, { mode, pauseMs, from, runsRoot, headed, fresh, target: targetVars(targets), ask: terminalAsk(), print: (line) => console.log(line) });
+  const summary = await run(file, { mode, pauseMs, from, runsRoot, headed, fresh, target: targetVars(targets, isLive(targets, loadSettings())), ask: terminalAsk(), print: (line) => console.log(line) });
 
   const c = summary.counts;
   const verdict = summary.passed ? 'PASSED' : summary.stoppedAt ? `STOPPED at step ${summary.stoppedAt}` : 'FINISHED with open answers';

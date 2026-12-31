@@ -9,7 +9,7 @@ export class StepFileError extends Error {
   }
 }
 
-const STEP_KEYS = new Set(['do', 'by', 'snippet', 'api', 'with', 'then', 'say', 'expect', 'save', 'why', 'ask']);
+const STEP_KEYS = new Set(['do', 'by', 'snippet', 'api', 'security', 'with', 'then', 'say', 'expect', 'save', 'why', 'ask']);
 
 export function loadStepFile(path: string): StepFile {
   return parseStepFile(readFileSync(path, 'utf8'), path);
@@ -95,8 +95,9 @@ function readStep(s: any, n: number, problems: string[]): Step | undefined {
   if (typeof s.do !== 'string' || s.do.trim() === '') problems.push(`${at} has no "do" sentence`);
   if (!isDoer(s.by)) problems.push(`${at} needs "by" set to script, person or explorer`);
 
-  if (s.snippet !== undefined && s.api !== undefined) problems.push(`${at} names both "snippet" and "api"; keep one`);
-  const snippet = s.snippet ?? s.api;
+  if ([s.snippet, s.api, s.security].filter((v) => v !== undefined).length > 1) problems.push(`${at} names more than one of "snippet", "api" and "security"; keep one`);
+  if (s.security !== undefined && (typeof s.security !== 'string' || s.security === '')) problems.push(`${at} needs "security" as the name of a check, such as no-token`);
+  const snippet = typeof s.security === 'string' && s.security !== '' ? `security.${s.security}` : (s.snippet ?? s.api);
   if (s.by === 'script' && typeof snippet !== 'string') problems.push(`${at} is a script step and names no snippet`);
   if (snippet !== undefined && typeof snippet !== 'string') problems.push(`${at} has a snippet name that is not text`);
   if (snippet === '') problems.push(`${at} has an empty snippet name`);
@@ -113,9 +114,13 @@ function readStep(s: any, n: number, problems: string[]): Step | undefined {
     if (list.includes('script') && s.by !== 'script') problems.push(`${at} falls back to script, so script must be the first doer`);
   }
 
-  for (const key of ['say', 'expect', 'save', 'why', 'ask'] as const) {
+  for (const key of ['say', 'save', 'why', 'ask'] as const) {
     if (s[key] !== undefined && typeof s[key] !== 'string') problems.push(`${at} needs "${key}" as text`);
   }
+  // A person step asks "expect" as a question; a script step reads "expect" as checks on the answer.
+  const checks = s.expect !== null && typeof s.expect === 'object' && !Array.isArray(s.expect);
+  if (s.expect !== undefined && typeof s.expect !== 'string' && !checks) problems.push(`${at} needs "expect" as a question, or as checks such as { status: 200 }`);
+  if (checks && s.by !== 'script') problems.push(`${at} lists checks under "expect", which needs "by: script"`);
   if (typeof s.save === 'string' && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(s.save)) {
     problems.push(`${at} saves under "${s.save}"; use letters, digits and underscores`);
   }
