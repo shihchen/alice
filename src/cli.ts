@@ -31,7 +31,7 @@ const HELP = `alice: run a step file whose steps a script, a person or the Explo
       open the run page in a browser: start, answer and annotate a run there (default http://localhost:4600)
       --lan       let other machines open the run page, each with a one-time code that alice prints
   alice check <step file>     list the steps and report problems, without running
-  alice list [dir]            list the step files in a folder (default: steps) with their last result
+  alice list [dir] [--tag <tag>]   list the step files in a folder (default: steps) with their last result; --tag keeps the files with that tag
   alice snippets              list the snippets a script step can name
 `;
 
@@ -60,6 +60,7 @@ function check(args: string[]): number {
   console.log(file.name);
   for (const [k, v] of Object.entries(file.needs)) console.log(`  needs ${k}: ${v}`);
   if (file.covers.length > 0) console.log(`  covers ${file.covers.join(', ')}`);
+  if (file.tags.length > 0) console.log(`  tags ${file.tags.join(', ')}`);
   let missing = 0;
   file.steps.forEach((step, i) => {
     const doers = [step.by, ...(step.then ?? [])].join(', then ');
@@ -75,18 +76,25 @@ function check(args: string[]): number {
 }
 
 function list(args: string[]): number {
-  const dir = args[0] ?? 'steps';
+  const wanted: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--tag') wanted.push((args[++i] ?? '').toLowerCase());
+    else rest.push(args[i]);
+  }
+  const dir = rest[0] ?? 'steps';
   const runsRoot = 'runs';
   if (!existsSync(dir)) return usage(`the folder ${dir} does not exist`);
   for (const name of readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort()) {
     try {
       const file = loadStepFile(join(dir, name));
+      if (!wanted.every((t) => file.tags.includes(t))) continue;
       const count = (by: string) => file.steps.filter((s) => s.by === by).length;
       const last = latestRunDir(runsRoot, file.slug, file.path);
       const end = last ? readRun(last).find((e) => e.kind === 'end') : undefined;
       const result = !last ? 'never run' : !end ? 'last run did not finish' : end.passed ? `passed ${end.at}` : `did not pass ${end.at}`;
       const kind = count('person') > 0 ? 'needs a person' : count('explorer') > 0 ? 'needs the Explorer' : 'suits automation';
-      console.log(`${name}\n  ${file.name}\n  ${kind}: ${count('script')} script, ${count('person')} person, ${count('explorer')} explorer; ${result}`);
+      console.log(`${name}\n  ${file.name}${file.tags.length > 0 ? `\n  tags: ${file.tags.join(', ')}` : ''}\n  ${kind}: ${count('script')} script, ${count('person')} person, ${count('explorer')} explorer; ${result}`);
     } catch (e) {
       console.log(`${name}\n  ${(e as Error).message}`);
     }

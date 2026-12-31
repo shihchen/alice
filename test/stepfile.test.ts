@@ -11,6 +11,15 @@ const problems = (text: string): string[] => {
   return [];
 };
 
+describe('tags', () => {
+  it('reads tags in lower case, once each, and refuses a tag with a space', async () => {
+    const { parseStepFile } = await import('../src/stepfile.js');
+    const ok = parseStepFile('name: t\ntags: [Phone, security, phone]\nsteps:\n  - { do: a, by: person }\n', 'steps/t.yaml');
+    expect(ok.tags).toEqual(['phone', 'security']);
+    expect(() => parseStepFile('name: t\ntags: [real phone]\nsteps:\n  - { do: a, by: person }\n', 'steps/t.yaml')).toThrow('write it with a dash');
+  });
+});
+
 describe('parseStepFile', () => {
   it('reads the header and the steps', () => {
     const file = parseStepFile(

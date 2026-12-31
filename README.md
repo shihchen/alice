@@ -29,7 +29,8 @@ alice serve                 # then open http://localhost:4600
 alice serve --lan           # other machines open the page too, each with a one-time code from this terminal
 ```
 
-The run page lists every step file, and runs one step file at a time. `alice serve` keeps the test
+The run page lists every step file with its tags, and runs one step file at a time. A click on a
+tag keeps the step files with that tag; the filter box takes `tag:phone` beside any other word. `alice serve` keeps the test
 windows open between clicks, so each step continues where the step before stopped.
 
 - **Targets** sit at the top: the browser tenant, one row per mobile device (emulator number, serial
@@ -83,6 +84,7 @@ A run with only `script` and `person` steps makes no AI call.
 
 ```yaml
 name: Front desk books a returning family
+tags: [scheduler, family, api]      # the library and "alice list --tag" search by these
 needs:
   env: qa-instance
   data: garcia-household

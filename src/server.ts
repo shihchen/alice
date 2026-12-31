@@ -138,7 +138,7 @@ export function startServer(opts: ServeOptions): Promise<Server> {
         const start = log.find((e) => e.kind === 'start');
         const seconds = end && start ? Math.round((Date.parse(end.at) - Date.parse(start.at)) / 1000) : undefined;
         return {
-          rel, name: file.name, needs: file.needs, covers: file.covers, steps: file.steps.length,
+          rel, name: file.name, needs: file.needs, covers: file.covers, tags: file.tags, steps: file.steps.length,
           script: count('script'), person: count('person'), explorer: count('explorer'),
           last: !last ? 'never run' : !end ? 'last run did not finish' : end.passed ? 'passed' : 'did not pass',
           lastAt: end?.at ?? start?.at, seconds, running: active?.rel === rel && !active.live.summary,
@@ -157,7 +157,7 @@ export function startServer(opts: ServeOptions): Promise<Server> {
     return {
       rel,
       file: {
-        name: file.name, needs: file.needs, covers: file.covers, tools: file.tools,
+        name: file.name, needs: file.needs, covers: file.covers, tags: file.tags, tools: file.tools,
         steps: (mine?.file ?? file).steps.map((s, i) => ({ n: i + 1, ...s, missing: s.snippet !== undefined && !findSnippet(s.snippet) })),
         who: whoIsNeeded(file),
       },

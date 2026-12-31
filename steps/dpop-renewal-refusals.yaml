@@ -1,4 +1,5 @@
 name: A copied mobile sign-in is useless without the phone's key
+tags: [phone, mobile, security, dpop, sandbox-only]
 needs:
   browser: 1
 covers: [PHONE-515, PHONE-517]

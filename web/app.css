@@ -60,3 +60,5 @@ pre.detail { white-space: pre-wrap; word-break: break-all; background: var(--bg)
 .bar { position: sticky; top: 51px; z-index: 4; }
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--fail); color: #fff; padding: 10px 16px; border-radius: 8px; max-width: 80vw; z-index: 9; }
 .log { font-family: var(--mono); font-size: 12px; color: var(--soft); white-space: pre-wrap; max-height: 140px; overflow: auto; }
+button.tag { border-radius: 99px; padding: 1px 10px; font-size: 12px; color: var(--soft); }
+button.tag.on { background: var(--accent); border-color: var(--accent); color: #fff; }

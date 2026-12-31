@@ -1,4 +1,5 @@
 name: Trial A, one Suntory seat calls the other and both read active
+tags: [phone, suntory, call, trial]
 needs:
   browser: 1
 steps:

@@ -108,16 +108,27 @@ function when(iso) {
 async function libraryPage() {
   const data = await get('/api/library');
   const draw = () => {
-    const q = draft('q').toLowerCase();
-    const files = data.files.filter((f) => JSON.stringify(f).toLowerCase().includes(q));
+    // Every word must match: "tag:phone" matches that exact tag, any other word matches any text of the step file.
+    const words = draft('q').toLowerCase().split(/\s+/).filter(Boolean);
+    const files = data.files.filter((f) => words.every((w) => (w.startsWith('tag:') ? (f.tags ?? []).includes(w.slice(4)) : JSON.stringify(f).toLowerCase().includes(w))));
+    const counts = new Map();
+    for (const f of data.files) for (const t of f.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+    const toggle = (t) => {
+      const has = words.includes(`tag:${t}`);
+      drafts.set('q', (has ? words.filter((w) => w !== `tag:${t}`) : [...words, `tag:${t}`]).join(' '));
+      redraw(draw);
+    };
+    const chip = (t, n) => h('button', { class: `tag ${words.includes(`tag:${t}`) ? 'on' : ''}`, onclick: () => toggle(t) }, n === undefined ? t : `${t} ${n}`);
     put(root, 
-      h('div', { class: 'row' }, field('q', '', { placeholder: 'Filter by name, need or card', class: 'grow', oninput: (e) => { drafts.set('q', e.target.value); redraw(draw); } }),
+      h('div', { class: 'row' }, field('q', '', { placeholder: 'Filter by name, need, card or tag:phone', class: 'grow', oninput: (e) => { drafts.set('q', e.target.value); redraw(draw); } }),
         h('span', { class: 'muted' }, `${files.length} of ${data.files.length} step files in ${data.steps}/`)),
+      counts.size ? h('div', { class: 'row' }, [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([t, n]) => chip(t, n))) : '',
       files.map((f) =>
         h('div', { class: 'lib' },
           h('div', {},
             h('a', { class: 'name', href: `/run?file=${encodeURIComponent(f.rel)}` }, f.name),
             h('div', { class: 'muted' }, f.rel),
+            (f.tags ?? []).length ? h('div', { class: 'row' }, f.tags.map((t) => chip(t))) : '',
             f.problem
               ? h('div', { class: 'problem' }, f.problem)
               : h('div', { class: 'muted' },

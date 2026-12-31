@@ -1,4 +1,5 @@
 name: Demo, a public page by screen and by API
+tags: [demo, api]
 needs:
   env: none
 steps:

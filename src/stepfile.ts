@@ -44,6 +44,13 @@ export function parseStepFile(text: string, path: string): StepFile {
     else covers = raw.covers.map(String);
   }
 
+  let tags: string[] = [];
+  if (raw.tags !== undefined) {
+    if (!Array.isArray(raw.tags)) problems.push('"tags" must be a list of words, such as [phone, security]');
+    else tags = [...new Set(raw.tags.map((t: unknown) => String(t).trim().toLowerCase()).filter((t: string) => t !== ''))] as string[];
+    for (const t of tags) if (/\s/.test(t)) problems.push(`the tag "${t}" holds a space; write it with a dash`);
+  }
+
   let tools: string[] = [];
   if (raw.tools !== undefined) {
     if (!Array.isArray(raw.tools)) problems.push('"tools" must be a list of step tool names, such as [network]');
@@ -61,7 +68,7 @@ export function parseStepFile(text: string, path: string): StepFile {
   }
 
   if (problems.length > 0) throw new StepFileError(path, problems);
-  return { name: raw.name, slug: basename(path, extname(path)), path: resolve(path), needs, covers, tools, steps };
+  return { name: raw.name, slug: basename(path, extname(path)), path: resolve(path), needs, covers, tags, tools, steps };
 }
 
 export function whoIsNeeded(file: StepFile): string[] {

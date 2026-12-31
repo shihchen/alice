@@ -1,4 +1,5 @@
 name: Trial A, Suntory calls a phone that the tester answers
+tags: [phone, suntory, call, trial, real-phone]
 needs:
   browser: 1
 steps:
