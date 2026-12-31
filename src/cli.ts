@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { latestRunDir, readRun } from './runlog.js';
 import { run } from './runner.js';
+import { startServer } from './server.js';
+import { loadSettings } from './settings.js';
 import './snippets/index.js';
+import './tools/index.js';
+import { cleanTargets, targetProblems, targetVars } from './targets.js';
 import { findSnippet, listSnippets } from './snippets/registry.js';
 import { loadStepFile, StepFileError, whoIsNeeded } from './stepfile.js';
 import type { Answer, Ask, Mode } from './types.js';
@@ -18,6 +22,10 @@ const HELP = `alice: run a step file whose steps a script, a person or the Explo
       --from <n>  start at step n, with the values the last run saved
       --headless  hide the browser
       --fresh     forget the saved sign-in and start with an empty browser profile
+      --tenant <name>          the browser target; steps read {{target.tenant}}, {{target.heroUrl}}, {{target.suntoryUrl}}
+      --target <name>=<value>  one more target, such as phone1=emulator-5554; steps read {{target.phone1.id}}
+  alice serve [--port <n>] [--steps <dir>] [--runs <dir>] [--headless]
+      open the run page in a browser: start, answer and annotate a run there (default http://localhost:4600)
   alice check <step file>     list the steps and report problems, without running
   alice list [dir]            list the step files in a folder (default: steps) with their last result
   alice snippets              list the snippets a script step can name
@@ -36,6 +44,7 @@ async function main(argv: string[]): Promise<number> {
   if (command === 'check') return check(rest);
   if (command === 'list') return list(rest);
   if (command === 'run') return runCommand(rest);
+  if (command === 'serve') return serve(rest);
   console.error(`alice has no command "${command}".\n\n${HELP}`);
   return 2;
 }
@@ -88,6 +97,7 @@ async function runCommand(args: string[]): Promise<number> {
   let headed = true;
   let fresh = false;
   let runsRoot = 'runs';
+  const rawTargets: { tenant?: string; heroUrl?: string; suntoryUrl?: string; devices: Array<{ name: string; kind: string; id: string }>; extra: Record<string, string> } = { devices: [], extra: {} };
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -99,6 +109,14 @@ async function runCommand(args: string[]): Promise<number> {
     else if (a === '--pause') pauseMs = Number(args[++i]);
     else if (a === '--from') from = Number(args[++i]);
     else if (a === '--runs') runsRoot = args[++i];
+    else if (a === '--tenant') rawTargets.tenant = args[++i];
+    else if (a === '--target') {
+      const [name, ...value] = (args[++i] ?? '').split('=');
+      if (!name || value.length === 0) return usage('--target needs name=value');
+      if (name === 'heroUrl' || name === 'suntoryUrl') rawTargets[name] = value.join('=');
+      else if (/^phone\d*$/.test(name)) rawTargets.devices.push({ name, kind: 'other', id: value.join('=') });
+      else rawTargets.extra[name] = value.join('=');
+    }
     else if (a.startsWith('--')) return usage(`alice run has no option ${a}`);
     else if (path === undefined) path = a;
     else return usage('alice run takes one step file');
@@ -112,10 +130,13 @@ async function runCommand(args: string[]): Promise<number> {
   if (!Number.isInteger(from) || from < 1 || from > file.steps.length) {
     return usage(`--from must be a step number from 1 to ${file.steps.length}`);
   }
+  const targets = cleanTargets(rawTargets);
+  const problems = targetProblems(file, targets, loadSettings());
+  if (problems.length > 0) return usage(`${problems.join('\n')}\nName the targets with --tenant <name> and --target <name>=<value>.`);
   // An abandoned prompt lets Node exit by itself; this makes that exit a failure.
   process.exitCode = 1;
   console.log(`${file.name}: ${file.steps.length} steps`);
-  const summary = await run(file, { mode, pauseMs, from, runsRoot, headed, fresh, ask: terminalAsk(), print: (line) => console.log(line) });
+  const summary = await run(file, { mode, pauseMs, from, runsRoot, headed, fresh, target: targetVars(targets), ask: terminalAsk(), print: (line) => console.log(line) });
 
   const c = summary.counts;
   const verdict = summary.passed ? 'PASSED' : summary.stoppedAt ? `STOPPED at step ${summary.stoppedAt}` : 'FINISHED with open answers';
@@ -123,6 +144,34 @@ async function runCommand(args: string[]): Promise<number> {
   console.log(`Evidence: ${summary.dir}`);
   if (summary.stoppedAt) console.log(`Resume with: alice run ${path} --from ${summary.stoppedAt}`);
   return summary.passed ? 0 : 1;
+}
+
+async function serve(args: string[]): Promise<number> {
+  const settings = loadSettings();
+  let port = settings.port;
+  let stepsDir = 'steps';
+  let runsRoot = 'runs';
+  let headed = true;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--port') port = Number(args[++i]);
+    else if (a === '--steps') stepsDir = args[++i];
+    else if (a === '--runs') runsRoot = args[++i];
+    else if (a === '--headless') headed = false;
+    else return usage(`alice serve has no option ${a}`);
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return usage('--port needs a port number');
+  if (!stepsDir || !existsSync(stepsDir)) return usage(`the folder ${stepsDir} does not exist; start alice serve in the alice repo or name --steps`);
+  const server = await startServer({ stepsDir, runsRoot, headed, settings, port, host: '127.0.0.1' });
+  console.log(`The run page is at http://localhost:${port}  (Ctrl-C stops alice and closes the test windows)`);
+  await new Promise<void>((done) => {
+    process.once('SIGINT', () => server.close(() => done()));
+    process.once('SIGTERM', () => server.close(() => done()));
+    // Open event streams would keep close() waiting, so they end with the server.
+    process.once('SIGINT', () => server.closeAllConnections());
+    process.once('SIGTERM', () => server.closeAllConnections());
+  });
+  return 0;
 }
 
 function terminalAsk(): Ask {

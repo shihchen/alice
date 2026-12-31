@@ -1,8 +1,9 @@
 import { basename, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { RunLog, savedBefore } from './runlog.js';
-import { MAIN, Session } from './session.js';
+import { MAIN, Session, type RecordOptions } from './session.js';
 import { findSnippet, type SnippetContext } from './snippets/registry.js';
+import { findTool, type ToolContext } from './tools/registry.js';
 import type { Ask, Doer, Mode, Outcome, Step, StepFile, StepResult } from './types.js';
 import { render } from './vars.js';
 
@@ -19,6 +20,7 @@ export interface RunOptions {
   print: (line: string) => void;
   explorer?: ExplorerDoer;
   session?: Session;
+  target?: Record<string, unknown>;
 }
 
 export interface RunSummary {
@@ -38,6 +40,7 @@ export interface LiveRunOptions {
   print: (line: string) => void;
   explorer?: ExplorerDoer;
   session?: Session;
+  record?: RecordOptions;
   vars?: Record<string, unknown>;
   start?: Record<string, unknown>;
 }
@@ -63,9 +66,19 @@ export interface StepEntry {
   changed?: StepChange;
 }
 
+export interface ToolEntry {
+  kind: 'tool';
+  tool: string;
+  n: number;
+  text?: string;
+  files?: string[];
+  summary?: string;
+}
+
 export type RunEvent =
   | { type: 'step-start'; n: number }
   | { type: 'step'; entry: StepEntry }
+  | { type: 'tool'; entry: ToolEntry }
   | { type: 'print'; line: string }
   | { type: 'end'; summary: RunSummary };
 
@@ -80,6 +93,8 @@ export class LiveRun {
   readonly ctx: SnippetContext;
   running: number | undefined;
   summary: RunSummary | undefined;
+  readonly toolEntries: ToolEntry[] = [];
+  readonly switches = new Map<string, { run: boolean; steps: Set<number> }>();
   private readonly attempts = new Map<number, number>();
   private readonly listeners = new Set<(e: RunEvent) => void>();
   private readonly deps: Deps;
@@ -88,7 +103,8 @@ export class LiveRun {
   constructor(readonly file: StepFile, private readonly opts: LiveRunOptions) {
     this.vars = opts.vars ?? {};
     this.log = new RunLog(opts.runsRoot, file.slug);
-    this.session = opts.session ?? new Session({ headed: opts.headed, slowMoMs: opts.slowMoMs ?? 0, fresh: opts.fresh });
+    this.session = opts.session ?? new Session({ headed: opts.headed, slowMoMs: opts.slowMoMs ?? 0, fresh: opts.fresh, record: opts.record });
+    for (const name of file.tools) this.switches.set(name, { run: true, steps: new Set() });
     this.ctx = { session: this.session, vars: this.vars };
     this.deps = { ask: opts.ask, explorer: opts.explorer, print: (line) => this.print(line) };
     this.log.write({ kind: 'start', name: file.name, file: file.path, steps: file.steps.length, ...opts.start });
@@ -152,6 +168,43 @@ export class LiveRun {
     });
   }
 
+  setSwitch(name: string, on: boolean, n?: number): void {
+    if (findTool(name)?.kind !== 'switch') throw new Error(`no switch tool is named "${name}"`);
+    const state = this.switches.get(name) ?? { run: false, steps: new Set<number>() };
+    if (n === undefined) state.run = on;
+    else if (on) state.steps.add(n);
+    else state.steps.delete(n);
+    this.switches.set(name, state);
+  }
+
+  isOn(name: string, n: number): boolean {
+    const state = this.switches.get(name);
+    return state !== undefined && (state.run || state.steps.has(n));
+  }
+
+  // A note or a screenshot never waits behind a running step: the tester adds one while a step waits for an answer.
+  async useTool(name: string, n: number, input: Record<string, unknown> = {}): Promise<ToolEntry> {
+    const found = findTool(name);
+    if (!found?.run) throw new Error(`no step tool with a button is named "${name}"`);
+    this.stepAt(n);
+    const record = await found.run(this.toolContext(n, input));
+    return this.recordTool(name, n, record ?? {});
+  }
+
+  private toolContext(n: number, input: Record<string, unknown> = {}): ToolContext {
+    const attempt = this.attempts.get(n) ?? 1;
+    const tag = attempt > 1 ? `try${attempt}.` : '';
+    return { live: this, n, input, fileName: (ext) => this.log.evidenceName(n, `${tag}${ext}`) };
+  }
+
+  private recordTool(name: string, n: number, record: { text?: string; files?: string[]; summary?: string }): ToolEntry {
+    const entry: ToolEntry = { kind: 'tool', tool: name, n, text: record.text, files: record.files, summary: record.summary };
+    this.toolEntries.push(entry);
+    this.log.write(entry as unknown as Record<string, unknown> & { kind: 'tool' });
+    this.emit({ type: 'tool', entry });
+    return entry;
+  }
+
   private stepAt(n: number): Step {
     const step = this.file.steps[n - 1];
     if (!Number.isInteger(n) || !step) throw new Error(`the step file has no step ${n}; it has ${this.file.steps.length} steps`);
@@ -183,10 +236,17 @@ export class LiveRun {
     const attempt = this.nextAttempt(n);
     this.running = n;
     this.emit({ type: 'step-start', n });
+    const switched = [...this.switches.keys()].filter((name) => this.isOn(name, n)).map((name) => findTool(name)).filter((t) => t !== undefined);
     try {
+      for (const t of switched) await t.beforeStep?.(this.toolContext(n)).catch(() => undefined);
       const started = performance.now();
       const done = await doWithFallbacks(planned, this.ctx, this.deps);
       const ms = Math.round(performance.now() - started);
+      for (const t of switched) {
+        // A tool that fails must never turn a passed step into a failed one.
+        const record = await t.afterStep?.(this.toolContext(n)).catch((e: Error) => ({ summary: `the ${t.label} tool failed: ${e.message}` }));
+        if (record) this.recordTool(t.name, n, record);
+      }
 
       // A retry keeps the evidence of the try before it.
       const tag = attempt > 1 ? `try${attempt}.` : '';
@@ -237,6 +297,7 @@ export async function run(file: StepFile, opts: RunOptions): Promise<RunSummary>
   }
 
   const vars: Record<string, unknown> = opts.from > 1 ? savedBefore(opts.runsRoot, file.slug, file.path, opts.from) : {};
+  if (opts.target) vars.target = opts.target;
   const live = new LiveRun(file, {
     runsRoot: opts.runsRoot, headed: opts.headed, fresh: opts.fresh, slowMoMs: opts.mode === 'slow' ? opts.pauseMs : 0,
     ask: opts.ask, print: opts.print, explorer: opts.explorer, session: opts.session, vars,

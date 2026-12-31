@@ -21,6 +21,7 @@ export interface StepFile {
   path: string;
   needs: Record<string, string>;
   covers: string[];
+  tools: string[];
   steps: Step[];
 }
 

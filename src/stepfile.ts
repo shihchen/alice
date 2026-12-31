@@ -44,6 +44,12 @@ export function parseStepFile(text: string, path: string): StepFile {
     else covers = raw.covers.map(String);
   }
 
+  let tools: string[] = [];
+  if (raw.tools !== undefined) {
+    if (!Array.isArray(raw.tools)) problems.push('"tools" must be a list of step tool names, such as [network]');
+    else tools = raw.tools.map(String);
+  }
+
   const steps: Step[] = [];
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) {
     problems.push('"steps" must list at least one step');
@@ -55,7 +61,7 @@ export function parseStepFile(text: string, path: string): StepFile {
   }
 
   if (problems.length > 0) throw new StepFileError(path, problems);
-  return { name: raw.name, slug: basename(path, extname(path)), path: resolve(path), needs, covers, steps };
+  return { name: raw.name, slug: basename(path, extname(path)), path: resolve(path), needs, covers, tools, steps };
 }
 
 export function whoIsNeeded(file: StepFile): string[] {
@@ -116,6 +122,7 @@ function readStep(s: any, n: number, problems: string[]): Step | undefined {
   if (typeof s.ask === 'string' && (s.by !== 'person' || typeof s.save !== 'string')) {
     problems.push(`${at} uses "ask", which needs "by: person" and a "save" name for the typed answer`);
   }
+  if (s.save === 'target') problems.push(`${at} saves under "target", which names the run's targets`);
   if (s.save === 'env') problems.push(`${at} saves under "env", which names the machine's environment`);
   if (typeof s.do === 'string' && /\{\{\s*env\./.test(s.do)) problems.push(`${at} shows an environment value in its "do" sentence, which the run log would keep`);
 

@@ -1,12 +1,12 @@
-name: Trial A, Suntory on waynedental calls a phone that the tester answers
+name: Trial A, Suntory calls a phone that the tester answers
 needs:
-  env: waynedental-live
+  browser: 1
 steps:
-  - do: Open Hero on waynedental
+  - do: Open Hero on {{target.tenant}}
     by: script
     snippet: web.open
     with:
-      url: https://waynedentalus0.hero.waynedental.cdhero.net/
+      url: "{{target.heroUrl}}"
 
   - do: Sign in in the browser window and finish the email verification
     by: person
@@ -17,7 +17,7 @@ steps:
     by: script
     snippet: suntory.open
     with:
-      suntoryUrl: https://suntory.waynedental.cdapps.net/waynedentalus0/
+      suntoryUrl: "{{target.suntoryUrl}}"
 
   - do: Read the phone seats that the seat picker offers
     by: script

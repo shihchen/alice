@@ -1,12 +1,12 @@
-name: Trial A, one Suntory seat on waynedental calls the other and both read active
+name: Trial A, one Suntory seat calls the other and both read active
 needs:
-  env: waynedental-live
+  browser: 1
 steps:
-  - do: Open Hero on waynedental in the caller's window
+  - do: Open Hero in the caller's window
     by: script
     snippet: web.open
     with:
-      url: https://waynedentalus0.hero.waynedental.cdhero.net/
+      url: "{{target.heroUrl}}"
 
   - do: Sign in in the caller's window if the window shows the Curve sign-in page
     by: person
@@ -17,7 +17,7 @@ steps:
     by: script
     snippet: suntory.open
     with:
-      suntoryUrl: https://suntory.waynedental.cdapps.net/waynedentalus0/
+      suntoryUrl: "{{target.suntoryUrl}}"
 
   - do: Take seat 1001 in the caller's window and wait for Ready
     by: script
@@ -32,12 +32,12 @@ steps:
       from: main
       as: callee
 
-  - do: Open Hero on waynedental in the answering window
+  - do: Open Hero in the answering window
     by: script
     snippet: web.open
     with:
       as: callee
-      url: https://waynedentalus0.hero.waynedental.cdhero.net/
+      url: "{{target.heroUrl}}"
 
   - do: Sign in in the answering window if the window shows the Curve sign-in page
     by: person
@@ -49,7 +49,7 @@ steps:
     snippet: suntory.open
     with:
       as: callee
-      suntoryUrl: https://suntory.waynedental.cdapps.net/waynedentalus0/
+      suntoryUrl: "{{target.suntoryUrl}}"
 
   - do: Take seat 1000 in the answering window and wait for Ready
     by: script
