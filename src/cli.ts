@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { existsSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { loadExtensions } from './extend.js';
 import { latestRunDir, readRun } from './runlog.js';
@@ -13,6 +14,7 @@ import './tools/index.js';
 import { cleanTargets, isLive, targetProblems, targetVars } from './targets.js';
 import { findSnippet, listSnippets } from './snippets/registry.js';
 import { loadStepFile, StepFileError, whoIsNeeded } from './stepfile.js';
+import { strictProblems } from './strict.js';
 import type { Answer, Ask, Mode } from './types.js';
 
 const HELP = `alice: run a step file whose steps a script, a person or the Explorer does
@@ -30,7 +32,12 @@ const HELP = `alice: run a step file whose steps a script, a person or the Explo
   alice serve [--port <n>] [--steps <dir>] [--runs <dir>] [--headless] [--lan]
       open the run page in a browser: start, answer and annotate a run there (default http://localhost:4600)
       --lan       let other machines open the run page, each with a one-time code that alice prints
-  alice check <step file>     list the steps and report problems, without running
+  alice check <step file> [--strict]   list the steps and report problems, without running
+      --strict    also apply the writer's rules: tags, a "why" on each person step, no tenant, address,
+                  device id or written secret, sandbox-only beside a security step, saved names that exist
+  alice brief [dir]           one page for a step file writer: the step keys, each snippet with what it takes
+                              and saves, the tags in use and what each step file covers
+  alice publish <step file> [--no-push]   run the strict check, commit and push the step file alone, print the report's fixed lines
   alice list [dir] [--tag <tag>]   list the step files in a folder (default: steps) with their last result; --tag keeps the files with that tag
   alice snippets              list the snippets a script step can name
 `;
@@ -47,6 +54,8 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (command === 'check') return check(rest);
+  if (command === 'brief') return brief(rest);
+  if (command === 'publish') return publish(rest);
   if (command === 'list') return list(rest);
   if (command === 'run') return runCommand(rest);
   if (command === 'serve') return serve(rest);
@@ -54,7 +63,9 @@ async function main(argv: string[]): Promise<number> {
   return 2;
 }
 
-function check(args: string[]): number {
+function check(all: string[]): number {
+  const strict = all.includes('--strict');
+  const args = all.filter((a) => a !== '--strict');
   if (args.length !== 1) return usage('alice check takes one step file');
   const file = loadStepFile(args[0]);
   console.log(file.name);
@@ -72,7 +83,99 @@ function check(args: string[]): number {
     }
   });
   for (const line of whoIsNeeded(file)) console.log(line);
-  return missing === 0 ? 0 : 1;
+  const broken = strict ? strictProblems(file, loadSettings()) : [];
+  if (broken.length > 0) console.log(`The strict check found ${broken.length} problem(s):`);
+  for (const line of broken) console.log(`  - ${line}`);
+  return missing === 0 && broken.length === 0 ? 0 : 1;
+}
+
+const KEYS = `STEP FILE KEYS
+  top: name (one sentence, the outcome), tags [..], needs { browser: n, mobile: n }, covers [card keys, row ids], tools [network], steps
+  step: do (sentence), by (script | person | explorer), then [person] (who takes over when the first doer cannot)
+  script step: one of snippet: <name> | api: http.request | security: <check>; with: { keys }; expect: { status, json, header, text }; save: <name>
+  person step: why (reason a person does the step), say (words to speak), expect (one yes or no question), ask + save (a typed value)
+  values: {{target.tenant}} {{target.heroUrl}} {{target.suntoryUrl}} {{target.ssoUrl}} {{target.phone1.id}} {{env.NAME}} {{<save name>.<value>}}
+  api step: with { url, method, headers, body, auth: "window main" }; a security step takes the same keys and sends the attack form of the call`;
+
+function brief(args: string[]): number {
+  const dir = args[0] ?? 'steps';
+  if (!existsSync(dir)) return usage(`the folder ${dir} does not exist`);
+  console.log(KEYS);
+  const all = listSnippets();
+  console.log('\nSNIPPETS (by: script, snippet: <name>)');
+  for (const s of all.filter((s) => !s.name.startsWith('security.'))) console.log(`  ${s.name}: ${s.about}`);
+  console.log('\nSECURITY CHECKS (by: script, security: <name without "security.">)');
+  for (const s of all.filter((s) => s.name.startsWith('security.'))) console.log(`  ${s.name.slice(9)}: ${s.about}`);
+  const tags = new Map<string, number>();
+  const files: string[] = [];
+  for (const name of readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort()) {
+    try {
+      const file = loadStepFile(join(dir, name));
+      for (const t of file.tags) tags.set(t, (tags.get(t) ?? 0) + 1);
+      const count = (by: string) => file.steps.filter((s) => s.by === by).length;
+      files.push(`  ${name}: ${file.name} | covers ${file.covers.join(', ') || 'nothing named'} | ${count('script')} script, ${count('person')} person, ${count('explorer')} explorer`);
+    } catch {
+      files.push(`  ${name}: does not parse`);
+    }
+  }
+  console.log(`\nTAGS IN USE\n  ${[...tags].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} (${n})`).join(', ') || 'none'}`);
+  console.log(`\nSTEP FILES in ${dir}\n${files.join('\n') || '  none'}`);
+  return 0;
+}
+
+function publish(all: string[]): number {
+  const push = !all.includes('--no-push');
+  const args = all.filter((a) => a !== '--no-push');
+  if (args.length !== 1) return usage('alice publish takes one step file');
+  const file = loadStepFile(args[0]);
+  let root = dirname(file.path);
+  const git = (...a: string[]) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  try {
+    root = git('rev-parse', '--show-toplevel');
+  } catch {
+    return usage(`${file.path} is in no git repository`);
+  }
+  const path = relative(root, realpathSync(file.path));
+  if (!/^steps\/[^/]+\.ya?ml$/.test(path)) return usage(`alice publishes only a step file in the repository's steps folder, and ${path} is elsewhere`);
+
+  const missing = file.steps.filter((s) => s.snippet && !findSnippet(s.snippet)).map((s) => `no snippet is named "${s.snippet}"`);
+  const broken = [...missing, ...strictProblems(file, loadSettings())];
+  const count = (by: string) => file.steps.filter((s) => s.by === by).length;
+  const isNew = git('ls-files', '--', path) === '';
+  const needs = Object.entries(file.needs).map(([k, v]) => `${k} ${v}`).join(', ') || 'nothing';
+  const person = file.steps.map((s, i) => ({ s, n: i + 1 })).filter(({ s }) => s.by === 'person');
+  const report = (check: string, commit: string) => {
+    console.log(`STEP FILE: ${file.path} (${isNew ? 'new' : 'changed'}), ${file.steps.length} steps: ${count('script')} script, ${count('person')} person, ${count('explorer')} explorer`);
+    console.log(`TAGS: ${file.tags.join(', ')}   NEEDS: ${needs}   COVERS: ${file.covers.join(', ') || 'nothing named'}`);
+    console.log(`CHECK: ${check}`);
+    console.log(`COMMIT: ${commit}`);
+    console.log(`A PERSON DOES: ${person.length === 0 ? 'nothing' : person.map(({ s, n }) => `${n} (${s.why ?? 'no reason'})`).join('; ')}`);
+  };
+  if (broken.length > 0) {
+    report(`alice check --strict found ${broken.length} problem(s)`, 'not committed: the check failed');
+    for (const line of broken) console.log(`  - ${line}`);
+    return 1;
+  }
+  let commit: string;
+  try {
+    git('add', '--', path);
+    if (git('status', '--porcelain', '--', path) === '') {
+      commit = `${git('log', '-1', '--format=%h', '--', path)}, no change to commit`;
+    } else {
+      const subject = `${isNew ? 'Add' : 'Change'} the step file ${basename(path).replace(/\.ya?ml$/, '')}`.slice(0, 72);
+      git('commit', '-q', '-m', subject, '--', path);
+      commit = git('log', '-1', '--format=%h');
+    }
+    if (push) {
+      git('push', '-q');
+      commit += ', pushed';
+    } else commit += ', not pushed (--no-push)';
+  } catch (e) {
+    report('alice check --strict exit 0', `not committed or not pushed: ${String((e as { stderr?: string }).stderr ?? (e as Error).message).trim().split('\n').pop()}`);
+    return 1;
+  }
+  report('alice check --strict exit 0', commit);
+  return 0;
 }
 
 function list(args: string[]): number {

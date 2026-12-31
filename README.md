@@ -80,6 +80,19 @@ alice snippets                                   # the snippets a script step ca
 
 A run with only `script` and `person` steps makes no AI call.
 
+## Commands for a step file writer
+
+```bash
+alice brief                          # one page: step keys, snippets with what each takes and saves, tags in use, step files
+alice check --strict steps/x.yaml    # the parser's checks plus the writer's rules
+alice publish steps/x.yaml           # strict check, save the file alone to git, push, print the report lines
+```
+
+The strict check wants tags, a `why:` on each person step and the tag `sandbox-only` beside a
+security step. The strict check refuses a tenant name from the settings, a Curve address, an
+emulator number or iPhone id, a written password or token, `live: allowed`, and a `{{name}}` that
+no earlier step saves. `alice publish --no-push` keeps the new git entry on this machine.
+
 ## Step file format
 
 ```yaml
