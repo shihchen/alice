@@ -1,7 +1,7 @@
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { RunLog, savedBefore } from './runlog.js';
-import { Session } from './session.js';
+import { MAIN, Session } from './session.js';
 import { findSnippet, type SnippetContext } from './snippets/registry.js';
 import type { Ask, Doer, Mode, Outcome, Step, StepFile, StepResult } from './types.js';
 import { render } from './vars.js';
@@ -60,10 +60,10 @@ export async function run(file: StepFile, opts: RunOptions): Promise<RunSummary>
         evidence.push(name);
       }
       if (session.hasPage()) {
-        const name = log.evidenceName(n, 'png');
+        const nameOf = (page: string) => log.evidenceName(n, page === MAIN ? 'png' : `${page}.png`);
         // A screenshot that fails must never turn a passed step into a failed one.
-        const shot = await session.screenshot(join(log.dir, name)).catch(() => false);
-        if (shot) evidence.push(name);
+        const shots = await session.screenshots((page) => join(log.dir, nameOf(page))).catch(() => []);
+        evidence.push(...shots.map((path) => basename(path)));
       }
 
       const outcome = done.result.outcome;
@@ -122,7 +122,7 @@ async function doWithFallbacks(
     by = doer;
     tried.push(doer);
     try {
-      last = await doStep(doer, render(planned, ctx.vars), ctx, opts);
+      last = await doStep(doer, render(planned, withEnv(ctx.vars)), ctx, opts);
     } catch (e) {
       const err = e as Error & { evidenceText?: string };
       last = { outcome: 'fail', note: redact(err.message, planned.with, ctx.vars), evidenceText: err.evidenceText };
@@ -156,7 +156,7 @@ async function doStep(doer: Doer, step: Step, ctx: SnippetContext, opts: RunOpti
   return { outcome: 'not-sure', note: 'the person answered not sure' };
 }
 
-const PLAIN_KEYS = new Set(['url', 'selector', 'text', 'method', 'expectStatus']);
+const PLAIN_KEYS = new Set(['url', 'selector', 'text', 'method', 'expectStatus', 'as', 'seat', 'state', 'destination', 'heroUrl', 'suntoryUrl', 'timeoutMs']);
 
 // A tool's error message can quote what the step sent, such as a typed password or a token header.
 function redact(message: string, args: Record<string, unknown> | undefined, vars: Record<string, unknown>): string {
@@ -173,7 +173,7 @@ function redact(message: string, args: Record<string, unknown> | undefined, vars
   };
   let rendered: unknown = args;
   try {
-    rendered = render(args, vars);
+    rendered = render(args, withEnv(vars));
   } catch {
     // The step failed while filling its values; the unfilled text holds no secret.
   }
@@ -181,6 +181,11 @@ function redact(message: string, args: Record<string, unknown> | undefined, vars
   let out = message;
   for (const secret of [...secrets].sort((a, b) => b.length - a.length)) out = out.split(secret).join('[hidden]');
   return out;
+}
+
+// {{env.NAME}} reads the machine's environment at the moment of use, so a login never enters a step file or the saved values.
+function withEnv(vars: Record<string, unknown>): Record<string, unknown> {
+  return { ...vars, env: process.env };
 }
 
 function safeRender(text: string, vars: Record<string, unknown>): string {

@@ -96,6 +96,8 @@ function readStep(s: any, n: number, problems: string[]): Step | undefined {
   if (typeof s.save === 'string' && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(s.save)) {
     problems.push(`${at} saves under "${s.save}"; use letters, digits and underscores`);
   }
+  if (s.save === 'env') problems.push(`${at} saves under "env", which names the machine's environment`);
+  if (typeof s.do === 'string' && /\{\{\s*env\./.test(s.do)) problems.push(`${at} shows an environment value in its "do" sentence, which the run log would keep`);
 
   if (problems.length > before) return undefined;
   return { do: s.do, by: s.by, snippet, with: s.with, then, say: s.say, expect: s.expect, save: s.save };

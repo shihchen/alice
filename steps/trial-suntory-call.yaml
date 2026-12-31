@@ -1,0 +1,94 @@
+name: Trial A, one Suntory seat calls another and both read active
+needs:
+  env: waynedental-live
+# Set before the run: ALICE_HERO_URL, ALICE_SUNTORY_URL, ALICE_USERNAME, ALICE_PASSWORD,
+# ALICE_CALLER_SEAT, ALICE_CALLEE_SEAT and ALICE_CALLEE_EXTENSION.
+steps:
+  - do: Sign in to Suntory in the caller's browser
+    by: script
+    snippet: suntory.signIn
+    with:
+      as: caller
+      heroUrl: "{{env.ALICE_HERO_URL}}"
+      suntoryUrl: "{{env.ALICE_SUNTORY_URL}}"
+      username: "{{env.ALICE_USERNAME}}"
+      password: "{{env.ALICE_PASSWORD}}"
+
+  - do: Read the phone seats that the seat picker offers
+    by: script
+    snippet: suntory.listSeats
+    with:
+      as: caller
+    save: seats
+
+  - do: Take the caller's seat and wait for Ready
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      as: caller
+      seat: "{{env.ALICE_CALLER_SEAT}}"
+    save: callerSeat
+
+  - do: Sign in to Suntory in the callee's browser
+    by: script
+    snippet: suntory.signIn
+    with:
+      as: callee
+      heroUrl: "{{env.ALICE_HERO_URL}}"
+      suntoryUrl: "{{env.ALICE_SUNTORY_URL}}"
+      username: "{{env.ALICE_USERNAME}}"
+      password: "{{env.ALICE_PASSWORD}}"
+
+  - do: Take the callee's seat and wait for Ready
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      as: callee
+      seat: "{{env.ALICE_CALLEE_SEAT}}"
+    save: calleeSeat
+
+  - do: Call the callee's extension from the caller's seat
+    by: script
+    snippet: suntory.call
+    with:
+      as: caller
+      destination: "{{env.ALICE_CALLEE_EXTENSION}}"
+
+  - do: Answer the call in the callee's browser
+    by: script
+    snippet: suntory.answer
+    with:
+      as: callee
+
+  - do: Check that the caller's call reads active
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      as: caller
+      state: active
+    save: callerCall
+
+  - do: Check that the callee's call reads active
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      as: callee
+      state: active
+
+  - do: Hang up from the caller's seat
+    by: script
+    snippet: suntory.hangUp
+    with:
+      as: caller
+
+  - do: Give the callee's seat back
+    by: script
+    snippet: suntory.leaveSeat
+    with:
+      as: callee
+
+  - do: Give the caller's seat back
+    by: script
+    snippet: suntory.leaveSeat
+    with:
+      as: caller

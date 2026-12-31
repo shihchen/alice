@@ -33,6 +33,10 @@ export function listSnippets(): Snippet[] {
   return [...snippets.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export function pageName(args: Record<string, unknown>): string {
+  return typeof args.as === 'string' && args.as !== '' ? args.as : 'main';
+}
+
 export function text(args: Record<string, unknown>, key: string): string {
   const v = args[key];
   if (typeof v !== 'string' || v === '') throw new Error(`the snippet needs "${key}" under "with"`);

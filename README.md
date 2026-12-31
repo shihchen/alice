@@ -84,8 +84,21 @@ such as `step-004.txt`. A `person` step with no page open gets no file.
 
 Git ignores `runs/`, because a run log holds the values that steps saved and an API answer can hold
 private data. Alice keeps request headers out of the answer text, and replaces the values a step
-sent (all of `with:` except `url`, `selector`, `text`, `method` and `expectStatus`) with `[hidden]`
-in error messages.
+sent with `[hidden]` in error messages; addresses, selectors, seat names and the like stay readable
+(the list is `PLAIN_KEYS` in `src/runner.ts`).
+
+## Logins
+
+A step reads a login from the machine's environment with `{{env.NAME}}`, for example
+`password: "{{env.ALICE_PASSWORD}}"`. Alice reads the value at the moment of use and never saves
+it. `alice check` refuses an environment value inside a `do:` sentence, because the run log keeps
+that sentence.
+
+## Two browsers
+
+A snippet takes `as: <name>` under `with:`. Each name gets its own browser window with its own
+sign-in, so `as: caller` and `as: callee` hold two phone seats in one run. A step's screenshots are
+named per window, such as `step-006.caller.png`.
 
 ## Adding a snippet
 

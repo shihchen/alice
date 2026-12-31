@@ -197,6 +197,17 @@ describe('run', () => {
     expect(step.error).toBe('"{{patient-id}}" is not a saved name; use letters, digits, underscores and dots');
   });
 
+  it('reads a login from the environment without saving it', async () => {
+    calls.length = 0;
+    process.env.ALICE_TEST_PASSWORD = 'hunter2-from-env';
+    const o = options();
+    const summary = await run(file(`\n  - {do: sign in, by: script, snippet: t.use, with: {password: "{{env.ALICE_TEST_PASSWORD}}"}, save: x}\n  - {do: leak, by: script, snippet: t.leak, with: {selector: "#pw", value: "{{env.ALICE_TEST_PASSWORD}}", headers: {authorization: none}}}`), o);
+    expect(calls).toEqual(['use:{"password":"hunter2-from-env"}']);
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync(join(summary.dir, 'run.jsonl'), 'utf8')).not.toContain('hunter2');
+    delete process.env.ALICE_TEST_PASSWORD;
+  });
+
   it('fails a step that uses a value nobody saved', async () => {
     const summary = await run(file(`\n  - {do: use, by: script, snippet: t.use, with: {id: "{{patient.id}}"}}`), options());
     const step = readRun(summary.dir).find((e) => e.kind === 'step')!;

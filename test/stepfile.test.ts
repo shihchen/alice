@@ -65,6 +65,13 @@ steps:
     expect(problems('name: x\nsteps:\n  - {do: a, by: person, api: ""}')).toEqual(['step 1 has an empty snippet name']);
   });
 
+  it('refuses an environment value in a do sentence and a save named env', () => {
+    expect(problems('name: x\nsteps:\n  - {do: "log in as {{env.USER}}", by: person, save: env}')).toEqual([
+      'step 1 saves under "env", which names the machine\'s environment',
+      'step 1 shows an environment value in its "do" sentence, which the run log would keep',
+    ]);
+  });
+
   it('refuses a file with no steps', () => {
     expect(problems('name: empty\nsteps: []')).toEqual(['"steps" must list at least one step']);
   });
