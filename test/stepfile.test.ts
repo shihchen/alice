@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseStepFile, StepFileError } from '../src/stepfile.js';
+import { parseStepFile, StepFileError, whoIsNeeded } from '../src/stepfile.js';
 import { render } from '../src/vars.js';
 
 const problems = (text: string): string[] => {
@@ -69,6 +69,18 @@ steps:
     expect(problems('name: x\nsteps:\n  - {do: "log in as {{env.USER}}", by: person, save: env}')).toEqual([
       'step 1 saves under "env", which names the machine\'s environment',
       'step 1 shows an environment value in its "do" sentence, which the run log would keep',
+    ]);
+  });
+
+  it('says whether a test needs a person, and why', () => {
+    const auto = parseStepFile('name: x\nsteps:\n  - {do: a, by: script, snippet: s}', 'x.yaml');
+    expect(whoIsNeeded(auto)[0]).toContain('suits automation');
+    const hybrid = parseStepFile('name: x\nsteps:\n  - {do: a, by: script, snippet: s}\n  - {do: listen, by: person, why: needs ears on a real phone}\n  - {do: b, by: person}\n  - {do: c, by: explorer}', 'x.yaml');
+    expect(whoIsNeeded(hybrid)).toEqual([
+      'A person does 2 of 4 steps, so this test cannot run unattended:',
+      '  step 2: needs ears on a real phone',
+      '  step 3: no reason written; add "why:" to the step',
+      'The Explorer does 1 step(s) that have no snippet yet: 4.',
     ]);
   });
 

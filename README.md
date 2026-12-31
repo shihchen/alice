@@ -68,6 +68,8 @@ steps:
     expect: Did the clinic's phone ring?
 ```
 
+- A `person` step carries `why:`, the reason no script can do the step, such as "needs ears on a real
+  phone". `alice check` and `alice list` then say whether a test needs a person or suits automation.
 - A `person` step shows the `say:` line and asks the `expect:` question. The tester answers yes, no
   or not sure. Ctrl-C at the question ends the run as failed.
 - A failed step stops the run, because later steps build on earlier ones. `--from <n>` resumes.

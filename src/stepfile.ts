@@ -9,7 +9,7 @@ export class StepFileError extends Error {
   }
 }
 
-const STEP_KEYS = new Set(['do', 'by', 'snippet', 'api', 'with', 'then', 'say', 'expect', 'save']);
+const STEP_KEYS = new Set(['do', 'by', 'snippet', 'api', 'with', 'then', 'say', 'expect', 'save', 'why']);
 
 export function loadStepFile(path: string): StepFile {
   return parseStepFile(readFileSync(path, 'utf8'), path);
@@ -58,6 +58,23 @@ export function parseStepFile(text: string, path: string): StepFile {
   return { name: raw.name, slug: basename(path, extname(path)), path: resolve(path), needs, covers, steps };
 }
 
+export function whoIsNeeded(file: StepFile): string[] {
+  const person = file.steps.map((s, i) => ({ s, n: i + 1 })).filter(({ s }) => s.by === 'person');
+  const explorer = file.steps.map((s, i) => ({ s, n: i + 1 })).filter(({ s }) => s.by === 'explorer');
+  if (person.length === 0 && explorer.length === 0) {
+    return ['A script does every step, so this test suits automation. Watch it with --step or --slow.'];
+  }
+  const lines: string[] = [];
+  if (person.length > 0) {
+    lines.push(`A person does ${person.length} of ${file.steps.length} steps, so this test cannot run unattended:`);
+    for (const { s, n } of person) lines.push(`  step ${n}: ${s.why ?? 'no reason written; add "why:" to the step'}`);
+  }
+  if (explorer.length > 0) {
+    lines.push(`The Explorer does ${explorer.length} step(s) that have no snippet yet: ${explorer.map(({ n }) => n).join(', ')}.`);
+  }
+  return lines;
+}
+
 function readStep(s: any, n: number, problems: string[]): Step | undefined {
   const at = `step ${n}`;
   if (s === null || typeof s !== 'object' || Array.isArray(s)) {
@@ -90,7 +107,7 @@ function readStep(s: any, n: number, problems: string[]): Step | undefined {
     if (list.includes('script') && s.by !== 'script') problems.push(`${at} falls back to script, so script must be the first doer`);
   }
 
-  for (const key of ['say', 'expect', 'save'] as const) {
+  for (const key of ['say', 'expect', 'save', 'why'] as const) {
     if (s[key] !== undefined && typeof s[key] !== 'string') problems.push(`${at} needs "${key}" as text`);
   }
   if (typeof s.save === 'string' && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(s.save)) {
@@ -100,7 +117,7 @@ function readStep(s: any, n: number, problems: string[]): Step | undefined {
   if (typeof s.do === 'string' && /\{\{\s*env\./.test(s.do)) problems.push(`${at} shows an environment value in its "do" sentence, which the run log would keep`);
 
   if (problems.length > before) return undefined;
-  return { do: s.do, by: s.by, snippet, with: s.with, then, say: s.say, expect: s.expect, save: s.save };
+  return { do: s.do, by: s.by, snippet, with: s.with, then, say: s.say, expect: s.expect, save: s.save, why: s.why };
 }
 
 function isDoer(v: unknown): v is Doer {

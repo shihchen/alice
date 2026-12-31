@@ -6,7 +6,7 @@ import { latestRunDir, readRun } from './runlog.js';
 import { run } from './runner.js';
 import './snippets/index.js';
 import { findSnippet, listSnippets } from './snippets/registry.js';
-import { loadStepFile, StepFileError } from './stepfile.js';
+import { loadStepFile, StepFileError, whoIsNeeded } from './stepfile.js';
 import type { Answer, Ask, Mode } from './types.js';
 
 const HELP = `alice: run a step file whose steps a script, a person or the Explorer does
@@ -55,6 +55,7 @@ function check(args: string[]): number {
       missing++;
     }
   });
+  for (const line of whoIsNeeded(file)) console.log(line);
   return missing === 0 ? 0 : 1;
 }
 
@@ -69,7 +70,8 @@ function list(args: string[]): number {
       const last = latestRunDir(runsRoot, file.slug, file.path);
       const end = last ? readRun(last).find((e) => e.kind === 'end') : undefined;
       const result = !last ? 'never run' : !end ? 'last run did not finish' : end.passed ? `passed ${end.at}` : `did not pass ${end.at}`;
-      console.log(`${name}\n  ${file.name}\n  ${count('script')} script, ${count('person')} person, ${count('explorer')} explorer; ${result}`);
+      const kind = count('person') > 0 ? 'needs a person' : count('explorer') > 0 ? 'needs the Explorer' : 'suits automation';
+      console.log(`${name}\n  ${file.name}\n  ${kind}: ${count('script')} script, ${count('person')} person, ${count('explorer')} explorer; ${result}`);
     } catch (e) {
       console.log(`${name}\n  ${(e as Error).message}`);
     }

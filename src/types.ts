@@ -11,6 +11,7 @@ export interface Step {
   say?: string;
   expect?: string;
   save?: string;
+  why?: string;
 }
 
 export interface StepFile {
