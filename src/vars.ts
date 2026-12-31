@@ -30,6 +30,7 @@ function lookup(path: string, vars: Record<string, unknown>): unknown {
   let current: unknown = vars;
   for (const part of path.split('.')) {
     if (current === null || typeof current !== 'object' || !(part in (current as object))) {
+      if (path.startsWith('env.')) throw new Error(`the environment has no ${path.slice(4)}; set it in the terminal before the run`);
       throw new Error(`no earlier step saved "${path}"`);
     }
     current = (current as Record<string, unknown>)[part];

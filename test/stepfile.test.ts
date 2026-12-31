@@ -94,6 +94,10 @@ describe('render', () => {
     expect(render({ a: 'x {{p.n}}', b: ['{{p.id}}'], c: 3 }, { p: { n: 'Ann', id: 5 } })).toEqual({ a: 'x Ann', b: [5], c: 3 });
   });
 
+  it('names the environment value that is not set', () => {
+    expect(() => render('{{env.ALICE_NOT_SET}}', { env: {} })).toThrow('the environment has no ALICE_NOT_SET; set it in the terminal before the run');
+  });
+
   it('names the value that no step saved', () => {
     expect(() => render('{{p.id}}', {})).toThrow('no earlier step saved "p.id"');
   });
