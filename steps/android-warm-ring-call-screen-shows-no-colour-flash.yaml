@@ -1,0 +1,298 @@
+name: "On a real Android phone in the dark theme, a warm ring opens the Curve Mobile call screen with no flash of another colour"
+tags: [phone, mobile, suntory, call, android, real-phone]
+needs:
+  browser: 1
+  mobile: 1
+covers: [PHONE-266, 266-11]
+steps:
+  - do: "Connect the Android phone to this computer with a USB cable, and allow USB debugging if the phone asks"
+    by: person
+    why: "the screen is on the real Android phone"
+    expect: "Is the phone connected, with USB debugging allowed?"
+
+  - do: "Check that the phone has a screen lock with a PIN (Settings, Lock screen). Also turn on the setting that locks the phone at once when the side button is pressed"
+    by: person
+    why: "the screen is on the real Android phone"
+    expect: "Does the phone lock at once with the side button and ask for a PIN to unlock?"
+
+  - do: "Install the Curve Mobile QA release build that holds the white-strip fix, made for {{target.tenant}}, from Firebase App Distribution"
+    by: person
+    why: "the screen is on the real Android phone"
+    expect: "Did the install finish?"
+
+  - do: "Check that the installed Curve Mobile is a release build and read its version"
+    by: script
+    snippet: adb.readBuild
+    with:
+      package: "com.curvedental.mobile.qa"
+      debuggable: false
+    save: app
+
+  - do: "The phone holds Curve Mobile version {{app.version}}, build {{app.build}}. Compare the build with the one that the developer or Jenkins names for the white-strip fix"
+    by: person
+    why: "only the tester knows which build holds the fix"
+    expect: "Was build {{app.build}} made after the fix merged?"
+
+  - do: "Open Curve Mobile, sign in with your test user for {{target.tenant}} if the sign-in screen shows, pass the app lock, and choose your own phone line. Allow the notification and phone permissions if the app asks"
+    by: person
+    why: "the screen is on the real Android phone"
+    expect: "Does the strip at the top show the line as connected?"
+
+  - do: "Read the extension of the chosen line and type it"
+    by: person
+    why: "the extension is on the phone's screen"
+    ask: "Extension of the line chosen on the phone"
+    save: phoneExtension
+
+  - do: "In the phone's Settings, open Apps, Curve Dental, and turn on \"Display over other apps\" (the name in the list can differ for the QA build)"
+    by: person
+    why: "the screen is on the real Android phone"
+    expect: "Is \"Display over other apps\" on for Curve Mobile?"
+
+  - do: "Read from the phone that Curve Mobile may display over other apps"
+    by: script
+    snippet: shell.run
+    with:
+      command: "adb -s \"$SERIAL\" shell appops get com.curvedental.mobile.qa SYSTEM_ALERT_WINDOW"
+      env:
+        SERIAL: "{{target.phone1.id}}"
+    expect:
+      text: "SYSTEM_ALERT_WINDOW: allow"
+
+  - do: "Turn on the dark theme (Settings, Display, Dark)"
+    by: person
+    why: "the screen is on the real Android phone"
+    expect: "Is the phone in the dark theme?"
+
+  - do: "Read from the phone that the dark theme is on"
+    by: script
+    snippet: shell.run
+    with:
+      command: "adb -s \"$SERIAL\" shell cmd uimode night"
+      env:
+        SERIAL: "{{target.phone1.id}}"
+    expect:
+      text: "Night mode: yes"
+
+  - do: "Open Hero on {{target.tenant}} in the browser window"
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.heroUrl}}"
+
+  - do: "Sign in in the browser window if the window shows the Curve sign-in page"
+    by: person
+    why: "the sign-in sends a code to the tester's own mailbox"
+    expect: "Does the window show Hero's schedule, past the sign-in page?"
+
+  - do: "Open Suntory in the same window"
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: "Read the phone seats that the seat picker offers"
+    by: script
+    snippet: suntory.listSeats
+    save: seats
+
+  - do: "Choose a seat to call from, other than the line chosen on the phone"
+    by: person
+    why: "only the tester knows which seat is free to use"
+    ask: "The seat picker offers: {{seats.names}}. Type the seat to call from"
+    save: seat
+
+  - do: "Take the seat \"{{seat}}\" and wait until the phone panel reads Ready"
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seat}}"
+
+  - do: "Open Curve Mobile, then press Home without swiping the app away. Open the phone's Settings app and leave it in front"
+    by: person
+    why: "the screen is on the real Android phone"
+    expect: "Is the Settings app in front?"
+
+  - do: "Check that Curve Mobile is still running in the background, so the next ring is a warm start"
+    by: script
+    snippet: shell.run
+    with:
+      command: "adb -s \"$SERIAL\" shell pidof com.curvedental.mobile.qa"
+      env:
+        SERIAL: "{{target.phone1.id}}"
+
+  - do: "Start a screen recording on the phone for the ring over Settings"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        adb -s "$SERIAL" shell "rm -f /sdcard/alice-ring-settings.mp4; nohup screenrecord --time-limit 180 /sdcard/alice-ring-settings.mp4 >/dev/null 2>&1 &"
+        sleep 2
+        adb -s "$SERIAL" shell pidof screenrecord
+      env:
+        SERIAL: "{{target.phone1.id}}"
+
+  - do: "Call extension {{phoneExtension}} from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Watch the whole screen as the phone starts to ring over Settings. Do not touch the phone"
+    by: person
+    why: "needs eyes on a real phone"
+    expect: "Did the phone ring and open the full call screen over Settings, with no pop-up banner first?"
+
+  - do: "Hang up from Suntory, leaving the call unanswered"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Stop the recording and copy the video to this computer"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        adb -s "$SERIAL" shell pkill -INT screenrecord || true
+        for i in $(seq 20); do adb -s "$SERIAL" shell pidof screenrecord >/dev/null || break; sleep 1; done
+        mkdir -p "$HOME/.alice/phone-screenshots"
+        out="$HOME/.alice/phone-screenshots/ring-settings-$(date +%Y%m%d-%H%M%S).mp4"
+        adb -s "$SERIAL" pull /sdcard/alice-ring-settings.mp4 "$out" >/dev/null
+        printf '%s' "$out"
+      env:
+        SERIAL: "{{target.phone1.id}}"
+      timeoutMs: 120000
+    save: settingsVideo
+
+  - do: "Open {{settingsVideo.stdout}} in a player that steps one frame at a time (on a Mac, QuickTime Player and the arrow keys). Step through every frame from Settings to the call screen, and look hardest at the top edge under the status bar, where a white strip showed before"
+    by: person
+    why: "the flash lasts about one frame and needs a person's eye"
+    expect: "Is every frame from Settings to the call screen free of a flash or strip of a different colour, white or grey, before the navy call screen settles?"
+
+  - do: "Open Curve Mobile and pass the app lock, then press Home without swiping the app away. Stay on the home screen"
+    by: person
+    why: "the screen is on the real Android phone"
+    expect: "Is the home screen showing?"
+
+  - do: "Check that Curve Mobile is still running in the background, so the next ring is a warm start"
+    by: script
+    snippet: shell.run
+    with:
+      command: "adb -s \"$SERIAL\" shell pidof com.curvedental.mobile.qa"
+      env:
+        SERIAL: "{{target.phone1.id}}"
+
+  - do: "Start a screen recording on the phone for the ring over the home screen"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        adb -s "$SERIAL" shell "rm -f /sdcard/alice-ring-home.mp4; nohup screenrecord --time-limit 180 /sdcard/alice-ring-home.mp4 >/dev/null 2>&1 &"
+        sleep 2
+        adb -s "$SERIAL" shell pidof screenrecord
+      env:
+        SERIAL: "{{target.phone1.id}}"
+
+  - do: "Call extension {{phoneExtension}} from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Watch the whole screen as the phone starts to ring over the home screen. Do not touch the phone"
+    by: person
+    why: "needs eyes on a real phone"
+    expect: "Did the phone ring and open the full call screen over the home screen?"
+
+  - do: "Hang up from Suntory, leaving the call unanswered"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Stop the recording and copy the video to this computer"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        adb -s "$SERIAL" shell pkill -INT screenrecord || true
+        for i in $(seq 20); do adb -s "$SERIAL" shell pidof screenrecord >/dev/null || break; sleep 1; done
+        mkdir -p "$HOME/.alice/phone-screenshots"
+        out="$HOME/.alice/phone-screenshots/ring-home-$(date +%Y%m%d-%H%M%S).mp4"
+        adb -s "$SERIAL" pull /sdcard/alice-ring-home.mp4 "$out" >/dev/null
+        printf '%s' "$out"
+      env:
+        SERIAL: "{{target.phone1.id}}"
+      timeoutMs: 120000
+    save: homeVideo
+
+  - do: "Open {{homeVideo.stdout}} in a player that steps one frame at a time (on a Mac, QuickTime Player and the arrow keys). Step through every frame from the home screen to the call screen, and look hardest at the top edge under the status bar, where a white strip showed before"
+    by: person
+    why: "the flash lasts about one frame and needs a person's eye"
+    expect: "Is every frame from the home screen to the call screen free of a flash or strip of a different colour, white or grey, before the navy call screen settles?"
+
+  - do: "Open Curve Mobile and pass the app lock, press Home without swiping the app away, then lock the phone with the side button"
+    by: person
+    why: "the screen is on the real Android phone"
+    expect: "Is the screen off and the phone locked?"
+
+  - do: "Check that Curve Mobile is still running in the background, so the next ring is a warm start"
+    by: script
+    snippet: shell.run
+    with:
+      command: "adb -s \"$SERIAL\" shell pidof com.curvedental.mobile.qa"
+      env:
+        SERIAL: "{{target.phone1.id}}"
+
+  - do: "Start a screen recording on the phone for the ring on the locked phone"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        adb -s "$SERIAL" shell "rm -f /sdcard/alice-ring-locked.mp4; nohup screenrecord --time-limit 180 /sdcard/alice-ring-locked.mp4 >/dev/null 2>&1 &"
+        sleep 2
+        adb -s "$SERIAL" shell pidof screenrecord
+      env:
+        SERIAL: "{{target.phone1.id}}"
+
+  - do: "Call extension {{phoneExtension}} from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Watch the whole screen as the phone starts to ring on the locked phone. Do not touch the phone"
+    by: person
+    why: "needs eyes on a real phone"
+    expect: "Did the phone ring and open the full call screen on the lock screen?"
+
+  - do: "Hang up from Suntory, leaving the call unanswered"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Stop the recording and copy the video to this computer"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        adb -s "$SERIAL" shell pkill -INT screenrecord || true
+        for i in $(seq 20); do adb -s "$SERIAL" shell pidof screenrecord >/dev/null || break; sleep 1; done
+        mkdir -p "$HOME/.alice/phone-screenshots"
+        out="$HOME/.alice/phone-screenshots/ring-locked-$(date +%Y%m%d-%H%M%S).mp4"
+        adb -s "$SERIAL" pull /sdcard/alice-ring-locked.mp4 "$out" >/dev/null
+        printf '%s' "$out"
+      env:
+        SERIAL: "{{target.phone1.id}}"
+      timeoutMs: 120000
+    save: lockedVideo
+
+  - do: "Open {{lockedVideo.stdout}} in a player that steps one frame at a time (on a Mac, QuickTime Player and the arrow keys). Step through every frame from the dark or lock screen to the call screen, and look hardest at the top edge under the status bar, where a white strip showed before"
+    by: person
+    why: "the flash lasts about one frame and needs a person's eye"
+    expect: "Is every frame from the dark or lock screen to the call screen free of a flash or strip of a different colour, white or grey, before the navy call screen settles?"
+
+  - do: "Give the seat back"
+    by: script
+    snippet: suntory.leaveSeat
+
+  - do: "Unlock the phone. Set the theme and \"Display over other apps\" back to how you want the phone to stay"
+    by: person
+    why: "the screen is on the real Android phone"
+    expect: "Is the phone set back?"
