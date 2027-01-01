@@ -17,6 +17,11 @@ steps:
     ask: "Path of the newer APK file"
     save: newerApk
 
+  - do: "Uninstall every Curve Mobile app from the phone. Android refuses an older build over a newer one"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Is the phone without any Curve Mobile or Curve Dental app?"
+
   - do: "Install the older build on the phone"
     by: script
     snippet: adb.install
@@ -24,7 +29,7 @@ steps:
       apk: "{{olderApk}}"
     then: [person]
 
-  - do: "Open Curve Mobile, sign in with your test user, use {{target.tenant}} as the start of the Practice ID, and pass the app lock if the app asks"
+  - do: "Open Curve Mobile, sign in with your test user, type {{target.tenant}}us0 as the Practice ID, and pass the app lock if the app asks"
     by: person
     why: "the screen is on the Android phone"
     expect: "Does the app show Schedule, signed in on the older build?"

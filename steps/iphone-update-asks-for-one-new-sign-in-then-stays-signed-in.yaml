@@ -10,7 +10,7 @@ steps:
     why: "TestFlight on a real iPhone"
     expect: "Does TestFlight show the older build as the installed one?"
 
-  - do: "Open Curve Mobile, sign in with your test user, use {{target.tenant}} as the start of the Practice ID, and pass the app lock if the app asks"
+  - do: "Open Curve Mobile, sign in with your test user, type {{target.tenant}}us0 as the Practice ID, and pass the app lock if the app asks"
     by: person
     why: "the screen is on the real iPhone"
     expect: "Does the app show Schedule, signed in on the older build?"

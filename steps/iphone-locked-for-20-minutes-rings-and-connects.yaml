@@ -21,6 +21,22 @@ steps:
     ask: "Extension of the line chosen on the phone"
     save: phoneExtension
 
+  - do: "Check the network of the iPhone: Wi-Fi or mobile data is on, and the VPN is connected if the tenant needs it"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Is the phone on a network that reaches the tenant?"
+
+  - do: "Go to the home screen and lock the iPhone with its side button. Read the clock and type the time"
+    by: person
+    why: "the clock is read by the tester"
+    ask: "Time the phone was locked"
+    save: lockedSince
+
+  - do: "Leave the iPhone locked for at least 20 minutes, counted from {{lockedSince}}. Do not wake the screen"
+    by: person
+    why: "the wait happens on the phone"
+    expect: "Have at least 20 minutes passed with the phone locked the whole time?"
+
   - do: "Open Hero on {{target.tenant}} in the browser window"
     by: script
     snippet: web.open
@@ -55,17 +71,6 @@ steps:
     with:
       seat: "{{seat}}"
 
-  - do: "Go to the home screen and lock the iPhone with its side button. Read the clock and type the time"
-    by: person
-    why: "the clock is read by the tester"
-    ask: "Time the phone was locked"
-    save: lockedSince
-
-  - do: "Leave the iPhone locked for at least 20 minutes, counted from {{lockedSince}}. Do not wake the screen"
-    by: person
-    why: "the wait happens on the phone"
-    expect: "Have at least 20 minutes passed with the phone locked the whole time?"
-
   - do: "Call extension {{phoneExtension}} from Suntory"
     by: script
     snippet: suntory.call
@@ -75,7 +80,7 @@ steps:
   - do: "Watch the locked iPhone"
     by: person
     why: "needs eyes and ears on a real phone"
-    expect: "Does the phone ring and show the call on its lock screen, with no sign-in, no app lock, no Face ID and no passcode asked for?"
+    expect: "Does the phone ring and show the call on its lock screen, with no sign-in, no app lock, no Face ID and no passcode asked for? Before you answer No for a phone that stays silent, check its network, hang up in Suntory and run this step and the call step once more."
 
   - do: "Answer the call on the lock screen"
     by: person

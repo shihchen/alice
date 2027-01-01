@@ -51,7 +51,7 @@ steps:
     why: "the screen is on the Android phone"
     expect: "Does Patients load with no sign-in asked for?"
 
-  - do: "Open Messages"
+  - do: "Open Messages, and tap Try again once if the app offers it"
     by: person
     why: "the screen is on the Android phone"
     expect: "Does Messages load, an empty list included, with no error and no sign-in asked for?"

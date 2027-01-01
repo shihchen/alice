@@ -161,6 +161,17 @@ steps:
       status: 200
       json: {"coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
 
+  - do: "Read the first client before the rename"
+    by: script
+    api: http.request
+    with:
+      url: "{{target.ssoUrl}}/api/client/{{id}}-a"
+      auth: "client admin"
+    expect:
+      status: 200
+      json: {"name": "PLAT-630 A"}
+    save: beforeRename
+
   - do: "AC 2: a PUT that sends none of the seven settings changes the name alone"
     by: script
     api: http.request
@@ -171,9 +182,9 @@ steps:
       body: {"clientId": "{{id}}-a", "name": "PLAT-630 A renamed", "enabled": true, "requireClientSecret": false, "allowOfflineAccess": true, "allowRefreshTokenReuse": true}
     expect:
       status: 200
-      json: {"name": "PLAT-630 A renamed", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
+      json: {"name": "PLAT-630 A renamed", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30, "scopes": "{{beforeRename.body.scopes}}", "enabled": true, "allowOfflineAccess": true}
 
-  - do: "AC 2: a GET still returns the seven values"
+  - do: "AC 2: a GET still returns the seven values and the same scopes"
     by: script
     api: http.request
     with:
@@ -181,7 +192,7 @@ steps:
       auth: "client admin"
     expect:
       status: 200
-      json: {"name": "PLAT-630 A renamed", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
+      json: {"name": "PLAT-630 A renamed", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30, "scopes": "{{beforeRename.body.scopes}}", "enabled": true, "allowOfflineAccess": true}
 
   - do: "AC 2: a new client that never set the two optional settings reads null for both"
     by: script
