@@ -82,7 +82,7 @@ describe('Mango snippets', () => {
 
   it('waits for a table that Hero redraws a moment after the reply', async () => {
     const page = await reload();
-    await page.evaluate('redrawMs = 900');
+    await page.evaluate('redrawMs = 1200');
     await run('mango.openCallSettings');
     expect((await run('mango.chooseClinics', { clinics: 'South' })).value.extensions).toEqual(['202']);
   });
