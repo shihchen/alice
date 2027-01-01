@@ -1,0 +1,47 @@
+name: DialStack receives the blind transfer question with the build 400 evidence, and DS-02 reads reported
+tags: [phone]
+needs:
+  browser: 0
+  mobile: 0
+covers: [day-e398851a]
+steps:
+  - do: In Obsidian, open the note "dialstack-question-blind-transfer-never-rings-2026-12-24" and copy the section "Message to send", from the subject line down to "Thank you."
+    by: person
+    why: the tester reads the message once more before DialStack sees the message
+    expect: Does the copied text start with the subject line and hold the three examples and the five questions?
+
+  - do: In the team-ops repo, open the evidence folder of DS-02 under the phone regression folder "dialstack-issues", and make one zip file of the folder "build-400-SOFTPHONE-46"
+    by: person
+    why: the zip file leaves the tester's computer, so the tester looks inside first
+    expect: Does the zip file hold the three files Callee-WebSocket-frames.txt, Caller-WebSocket-frames.txt and Colleague-softphone-log.txt?
+
+  - do: Open the three files and look for a token, a password, a patient's name or a real phone number
+    by: person
+    why: a person judges whether a line is safe to send outside Curve
+    expect: Are the three files free of tokens, passwords, patient names and real phone numbers?
+
+  - do: Send the message with the zip file to DialStack, in the channel Curve uses for questions to DialStack
+    by: person
+    why: the message goes out under the tester's own name
+    expect: Does the channel show the message as sent, with the zip file attached?
+
+  - do: Type the ticket number or the link that the channel gave the sent message
+    by: person
+    why: only the tester sees the sent message
+    ask: Ticket number or link of the sent message
+    save: dialstackTicket
+
+  - do: In team-ops, open the DS-02 issue file and the README table beside the file, and change the status of DS-02 from "open" to "reported", with today's date and {{dialstackTicket}}
+    by: person
+    why: the tester owns the wording of the status line
+    expect: Do the DS-02 issue file and the DS-02 row of the README table both read "reported", with the date and the ticket?
+
+  - do: Commit the two team-ops files and push
+    by: person
+    why: the push goes out under the tester's own name
+    expect: Does the team-ops repo on Bitbucket show the new commit?
+
+  - do: In the Obsidian note of the first step, change the Status section from "Draft" to sent, with the date and {{dialstackTicket}}
+    by: person
+    why: the note is the tester's own record
+    expect: Does the Status section name the date and the ticket?
