@@ -1,0 +1,167 @@
+name: The username field on Curve's sign-in pages keeps what the tester types on a real iPhone, with no added capital
+tags: [mobile, hero, sign-in, real-phone, ios]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PLAT-539, 539-09, 539-10]
+steps:
+  - do: "On the iPhone XR, if its VPN is on, switch the VPN off. On the iPhone 17 (iOS 27), connect the VPN in OpenVPN Connect"
+    by: person
+    why: "the VPN is switched on real iPhones"
+    expect: "Does the iPhone 17 show the VPN as connected?"
+
+  - do: "On the iPhone 17, open {{target.controlUrl}} in Safari. This is the control page, which runs without the change"
+    by: person
+    why: "Safari on a real iPhone"
+    expect: "Does a sign-in page with a username field show?"
+
+  - do: "Open Settings, General, Keyboard. Switch Auto-Capitalization on and Auto-Correction on"
+    by: person
+    why: "the keyboard settings are on a real iPhone"
+    expect: "Are both Auto-Capitalization and Auto-Correction on?"
+
+  - do: "Control. Go back to the control page in Safari and tap the username field. Look at the keyboard before you type. If the answer is No, stop the run"
+    by: person
+    why: "reading a real iPhone screen"
+    expect: "Does the keyboard show capital letters on its keys?"
+
+  - do: "Control. Type doctor, one key at a time. Never press Shift, never tap a word in the bar above the keyboard, and never tap Go, Return or Log in. If the answer is No, stop the run"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read Doctor, with a capital D?"
+
+  - do: "Control. Clear the field, type teh.smith the same way, then tap the page title. Type what the field reads now, exactly, capitals included"
+    by: person
+    why: "only a real phone shows what autocorrect does"
+    ask: "What the control field reads after teh.smith"
+    save: controlDotted
+
+  - do: "Before the change is tested, check with the person who set up the run that {{target.tenant}} is deployed with the PLAT-539 image and that {{target.tenant}}ca0 has been switched to the Hero login"
+    by: person
+    why: "the instance is set up outside this run"
+    expect: "Are both ready?"
+
+  - do: "Open {{target.heroUrl}} in Safari on the iPhone 17"
+    by: person
+    why: "Safari on a real iPhone"
+    expect: "Does the Curve Directory login page with a username field show?"
+
+  - do: "Field 1, Curve Directory login. Tap the username field and look at the keyboard before you type"
+    by: person
+    why: "reading a real iPhone screen"
+    expect: "Does the keyboard show lower case letters on its keys?"
+
+  - do: "Field 1, Curve Directory login. Type doctor, one key at a time. Never press Shift, never tap a word in the bar above the keyboard, and never tap Go, Return or Log in"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read exactly doctor, all in lower case?"
+
+  - do: "Field 1, Curve Directory login. Clear the field, type teh.smith the same way, then tap the page title"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read exactly teh.smith?"
+
+  - do: "Clear the username field on the Curve Directory login page so that it is empty. Then tap the link for a forgotten user name or password, and choose Forgot Password"
+    by: person
+    why: "Safari on a real iPhone"
+    expect: "Does the recover-account page show an empty username field?"
+
+  - do: "Field 2, Curve Directory recover-account. Tap the username field and look at the keyboard before you type"
+    by: person
+    why: "reading a real iPhone screen"
+    expect: "Does the keyboard show lower case letters on its keys?"
+
+  - do: "Field 2, Curve Directory recover-account. Type doctor, one key at a time. Never press Shift, never tap a word in the bar above the keyboard, and never tap Go, Return or Log in"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read exactly doctor, all in lower case?"
+
+  - do: "Field 2, Curve Directory recover-account. Clear the field, type teh.smith the same way, then tap the page title"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read exactly teh.smith?"
+
+  - do: "Open {{target.caHeroUrl}} in Safari on the iPhone 17"
+    by: person
+    why: "Safari on a real iPhone"
+    expect: "Does the Hero login page with a username field show?"
+
+  - do: "Field 3, Hero login. Tap the username field and look at the keyboard before you type"
+    by: person
+    why: "reading a real iPhone screen"
+    expect: "Does the keyboard show lower case letters on its keys?"
+
+  - do: "Field 3, Hero login. Type doctor, one key at a time. Never press Shift, never tap a word in the bar above the keyboard, and never tap Go, Return or Log in"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read exactly doctor, all in lower case?"
+
+  - do: "Field 3, Hero login. Clear the field, type teh.smith the same way, then tap the page title"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read exactly teh.smith?"
+
+  - do: "Clear the username field on the Hero login page so that it is empty. Then tap the Forgot password link"
+    by: person
+    why: "Safari on a real iPhone"
+    expect: "Does the Forgot password page show an empty username field?"
+
+  - do: "Field 4, Hero Forgot password. Tap the username field and look at the keyboard before you type"
+    by: person
+    why: "reading a real iPhone screen"
+    expect: "Does the keyboard show lower case letters on its keys?"
+
+  - do: "Field 4, Hero Forgot password. Type doctor, one key at a time. Never press Shift, never tap a word in the bar above the keyboard, and never tap Go, Return or Log in"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read exactly doctor, all in lower case?"
+
+  - do: "Field 4, Hero Forgot password. Clear the field, type teh.smith the same way, then tap the page title"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read exactly teh.smith?"
+
+  - do: "Curve Mobile part. In TestFlight on the iPhone 17, install the Curve Mobile build made for {{target.tenant}}. The iPhone may label the app Curve Dental. If the build is not there yet, stop here and run the rest later"
+    by: person
+    why: "TestFlight on a real iPhone"
+    expect: "Does TestFlight show that build as installed?"
+
+  - do: "Open Curve Mobile. If it is signed in, sign out. Type {{target.tenant}}us0 as the Practice ID and continue until the sign-in sheet opens"
+    by: person
+    why: "the sign-in sheet opens on a real iPhone"
+    expect: "Does the sign-in sheet show the Curve Directory login page?"
+
+  - do: "In the sheet, tap the username field and look at the keyboard before you type"
+    by: person
+    why: "reading a real iPhone screen"
+    expect: "Does the keyboard show lower case letters on its keys?"
+
+  - do: "Type doctor, one key at a time. Never press Shift, never tap a word in the bar above the keyboard, and never tap Go, Return or Log in"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read exactly doctor, all in lower case?"
+
+  - do: "Cancel the sign-in sheet without signing in"
+    by: person
+    why: "the sheet is on a real iPhone"
+    expect: "Is the sheet closed, with the app still signed out?"
+
+  - do: "Open Curve Mobile. If it is signed in, sign out. Type {{target.tenant}}ca0 as the Practice ID and continue until the sign-in sheet opens"
+    by: person
+    why: "the sign-in sheet opens on a real iPhone"
+    expect: "Does the sign-in sheet show the Hero login page?"
+
+  - do: "In the sheet, tap the username field and look at the keyboard before you type"
+    by: person
+    why: "reading a real iPhone screen"
+    expect: "Does the keyboard show lower case letters on its keys?"
+
+  - do: "Type doctor, one key at a time. Never press Shift, never tap a word in the bar above the keyboard, and never tap Go, Return or Log in"
+    by: person
+    why: "typed by thumb on a real iPhone"
+    expect: "Does the field read exactly doctor, all in lower case?"
+
+  - do: "Cancel the sign-in sheet without signing in"
+    by: person
+    why: "the sheet is on a real iPhone"
+    expect: "Is the sheet closed, with the app still signed out?"
