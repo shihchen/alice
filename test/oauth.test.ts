@@ -31,9 +31,10 @@ beforeAll(async () => {
       };
       if (req.url === '/connect/token') {
         const form = new URLSearchParams(raw);
-        if (form.get('grant_type') !== 'client_credentials' || form.get('client_secret') !== SECRET) return json(400, { error: 'invalid_client' });
+        if (form.get('grant_type') !== 'client_credentials' || form.get('client_secret') !== SECRET) return json(400, { error: 'invalid_client', error_description: `no client has the secret ${form.get('client_secret')}` });
         return json(200, { access_token: TOKEN, token_type: 'Bearer', expires_in: 3600, scope: form.get('scope') });
       }
+      // A real server reads one Authorization value; two joined values are malformed and still refused here.
       if (!lax && req.headers.authorization !== `Bearer ${TOKEN}`) return json(401, { error: 'sign in' });
       if (req.method === 'PUT') {
         made.push(req.url ?? '');
@@ -56,7 +57,8 @@ covers: [PLAT-1]
 steps:
   - { do: Make a name, by: script, snippet: make.name, with: { prefix: t630 }, save: id }
   - { do: Get the admin token, by: script, snippet: oauth.clientToken, with: { ssoUrl: "${base}", clientId: root, scope: "cfg:write", secret: "${secret}" }, save: admin }
-  - { do: Create the client, by: script, api: http.request, with: { url: "${base}/api/client/{{id}}-a", method: put, auth: client admin, body: { clientId: "{{id}}-a" } }, expect: { status: 200, json: { requireClientSecret: false } } }
+  - { do: Create the client, by: script, api: http.request, with: { url: "${base}/api/client/{{id}}-a", method: put, auth: client admin, headers: { Authorization: Bearer own }, body: { clientId: "{{id}}-a", enabled: false } }, expect: { status: 200, json: { requireClientSecret: false } }, save: made }
+  - { do: Read the client, by: script, api: http.request, with: { url: "${base}/api/client/x", auth: client admin }, expect: { status: 200, json: { requireClientSecret: "{{made.body.enabled}}" } } }
   - { do: No token, by: script, security: no-token, with: { url: "${base}/api/client/x", auth: client admin } }
   - { do: A changed token, by: script, security: bad-token, with: { url: "${base}/api/client/x", auth: client admin } }
 `;
@@ -82,7 +84,7 @@ describe('a client token', () => {
   it('reaches an API step, and the two refusals pass, with no secret in the run folder', async () => {
     lax = false;
     const { outcomes, log, file, dir } = await runAll(STEPS());
-    expect(outcomes).toEqual(['pass', 'pass', 'pass', 'pass', 'pass']);
+    expect(outcomes).toEqual(['pass', 'pass', 'pass', 'pass', 'pass', 'pass']);
     expect(made[0]).toMatch(/^\/api\/client\/t630-[0-9a-f]{8}-a$/);
     expect(log).not.toContain(SECRET);
     expect(log).not.toContain(TOKEN);
@@ -91,17 +93,17 @@ describe('a client token', () => {
     const text = briefing(file, readRun(dir));
     expect(text).toContain('Test briefing for PLAT-1');
     expect(text).toContain('Expected behavior: The client API takes the admin token alone');
-    expect(text).toContain('Result: PASS (5 of 5 steps passed)');
+    expect(text).toContain('Result: PASS (6 of 6 steps passed)');
     expect(text).toMatch(/3\. PASS: Create the client\n {3}Expected: status 200, requireClientSecret false/);
   }, 30_000);
 
   it('fails the refusal steps against a server that answers 200 to anyone', async () => {
     lax = true;
     const { outcomes, file, dir } = await runAll(STEPS());
-    expect(outcomes.slice(0, 3)).toEqual(['pass', 'pass', 'pass']);
-    expect(outcomes[3]).toMatch(/^fail: the server did not refuse/);
+    expect(outcomes.slice(0, 4)).toEqual(['pass', 'pass', 'pass', 'pass']);
     expect(outcomes[4]).toMatch(/^fail: the server did not refuse/);
-    expect(briefing(file, readRun(dir))).toContain('Result: FAIL at step 4 (3 of 5 steps passed)');
+    expect(outcomes[5]).toMatch(/^fail: the server did not refuse/);
+    expect(briefing(file, readRun(dir))).toContain('Result: FAIL at step 5 (4 of 6 steps passed)');
   }, 30_000);
 
   it('fails with the server\'s error and no secret when the secret is wrong', async () => {
@@ -123,6 +125,15 @@ describe('a client token', () => {
     await live.end();
     expect(entry.outcome).toBe('fail');
     expect(entry.error).toContain('live tenant');
+  }, 30_000);
+});
+
+describe('a kept client token', () => {
+  it('goes to no server but the one that gave it', async () => {
+    lax = false;
+    const text = STEPS().replace(`url: "${base}/api/client/x", auth: client admin }, expect: { status: 200`, 'url: "http://127.0.0.1:9/api/client/x", auth: client admin }, expect: { status: 200');
+    const { outcomes } = await runAll(text);
+    expect(outcomes[3]).toMatch(/alice sends the token to no other server/);
   }, 30_000);
 });
 
