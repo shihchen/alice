@@ -8,205 +8,324 @@ needs:
 covers: [PHONE-208, 208-01, 208-02]
 steps:
   - do: >-
-      Read this first. Every command goes in a terminal on the Hyper-V VM. Everything is sandbox only (your
-      local Hero stack, AWS account 963217468693, the DialStack sandbox key). This run does not prove the cloud
-      pod's AWS permission or the real deploy. The second step file needs k3s, the stack and the VM to stay up
-      past 08:00 UTC tomorrow.
+      Read this first. Everything is sandbox only (your local Hero stack, AWS account 963217468693, the
+      DialStack sandbox key). Script steps run on this machine, so run alice on the Hyper-V VM. This run does
+      not prove the cloud pod's AWS permission or the real deploy. The second step file needs k3s, the stack
+      and the VM to stay up past 08:00 UTC tomorrow. If a step fails and you stop here, run the cleanup
+      commands in the last step.
     by: person
-    why: alice has no terminal snippet
-    expect: Are you in a terminal on the Hyper-V VM, and can the VM and its Windows host stay awake overnight?
+    why: only the tester can promise the machine stays up
+    expect: Is alice running on the Hyper-V VM, and can the VM and its Windows host stay awake overnight?
 
   - do: >-
-      Check that the branch images exist. Run
-      for r in hero:-web hero-platform-api: hero-dotnet-worker: hero-dotnet-web: hero-dotnet-cli:; do
-      aws ecr describe-images --profile sandbox --registry-id 963217468693 --region us-east-1
-      --repository-name curvedental/${r%%:*} --image-ids imageTag=PHONE-193-telephony-latest${r#*:}
-      --query 'imageDetails[0].[repositoryName,imagePushedAt]' --output text; done
-    by: person
-    why: alice has no terminal snippet
-    expect: Did all five lines print a repository name and a push time?
+      Check that the five images of Hero branch PHONE-193_telephony_call_sweep exist in ECR
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        set -e
+        for r in hero:-web hero-platform-api: hero-dotnet-worker: hero-dotnet-web: hero-dotnet-cli:; do
+          aws ecr describe-images --profile sandbox --registry-id 963217468693 --region us-east-1 --repository-name curvedental/${r%%:*} --image-ids imageTag=PHONE-193-telephony-latest${r#*:} --query 'imageDetails[0].[repositoryName,imagePushedAt]' --output text
+        done
+      timeoutMs: 120000
 
   - do: >-
-      Point your local Hero stack at Hero branch PHONE-193_telephony_call_sweep. Run curvectl config:edit and
-      change the Hero image tags to PHONE-193-telephony-latest (keep the -web ending on the web image), then run
-      curvectl hero:start -d. Then run docker ps | grep -E 'hero-(web|platform-api|dotnet-web|dotnet-worker)'
+      Point your local Hero stack at the branch. Run curvectl config:edit and change the Hero image tags to
+      PHONE-193-telephony-latest (keep the -web ending on the web image), then run curvectl hero:start -d
     by: person
     why: the local stack is the tester's own
-    expect: Are all four containers Up, each with an image tag that starts PHONE-193-telephony-latest?
+    expect: Did curvectl hero:start finish with no error?
 
   - do: >-
-      Check the DialStack key of the local Worker. This prints the first 8 characters only. Run
-      docker exec curvectl-default-hero-dotnet-worker printenv HERO_DIALSTACK__APIKEY | cut -c1-8
-    by: person
-    why: a live key must stop the test here
-    expect: Does it print sk_test_ and nothing else?
+      Check that the four Hero containers run the branch images
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        for c in hero-web hero-platform-api hero-dotnet-web hero-dotnet-worker; do
+          docker inspect curvectl-default-$c | python3 -I -c 'import json,sys
+        d=json.load(sys.stdin)[0]
+        img=d["Config"]["Image"]
+        print(img, d["State"]["Status"])
+        sys.exit(0 if d["State"]["Running"] and ":PHONE-193-telephony-latest" in img else 1)' || exit 1
+        done
 
   - do: >-
-      List the practices that have the sweep's marks table. Run
-      docker exec curvectl-default-hero-db psql -U postgres -d hero -At -c "SELECT table_schema FROM information_schema.tables WHERE table_name='telephony_call_sweep_marks'"
-      and type the name of the practice you will test with.
+      Check that the local Worker holds a DialStack sandbox key (a live key stops the test; no part of the key
+      is printed)
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        docker exec curvectl-default-hero-dotnet-worker sh -c 'case "$HERO_DIALSTACK__APIKEY" in sk_test_*) echo "sandbox: yes";; *) echo "sandbox: NO"; exit 1;; esac'
+
+  - do: >-
+      List the practices that have the sweep's marks table (the next step asks for one of these names)
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        docker exec curvectl-default-hero-db psql -U postgres -d hero -At -c "SELECT table_schema FROM information_schema.tables WHERE table_name='telephony_call_sweep_marks' ORDER BY 1" | grep .
+
+  - do: >-
+      Choose the practice to test with from the list that the step before printed, and type its name.
     by: person
-    why: the practice name differs from stack to stack
+    why: only the tester knows which practice to use
     ask: Practice schema name, exactly as printed
+    save: typed
+
+  - do: >-
+      Check that the typed name is a practice that has the marks table
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        export LC_ALL=C
+        [[ "$TYPED" =~ ^[a-z0-9_]+$ ]] || { echo "not a schema name" >&2; exit 1; }
+        docker exec curvectl-default-hero-db psql -U postgres -d hero -At -c "SELECT table_schema FROM information_schema.tables WHERE table_name='telephony_call_sweep_marks'" | grep -Fx -- "$TYPED"
+      env: { TYPED: "{{typed}}" }
     save: practice
 
   - do: >-
-      In your local Hero, check that {{practice}} is enabled, is not in maintenance, has Curve Phones on and has
-      a DialStack sandbox account. Set up whatever is missing. To count the DialStack accounts Hero holds, run
-      docker exec curvectl-default-hero-db psql -U postgres -d hero_shared -At -c "SELECT count(*) FROM public.dialstack_accounts"
+      In your local Hero, make sure that {{practice.stdout}} is enabled, is not in maintenance, has Curve
+      Phones on and has a DialStack sandbox account. Set up whatever is missing.
     by: person
     why: setting up a practice needs the tester's judgement
-    expect: Does {{practice}} have Curve Phones on and a DialStack sandbox account?
+    expect: Does the practice have Curve Phones on and a DialStack sandbox account?
 
   - do: >-
-      Read the queue that the local Worker reads. Run
-      docker exec curvectl-default-hero-dotnet-worker printenv HERO_BACKGROUNDEVENTSQUEUE__QUEUEURL
-      and paste the whole address.
-    by: person
-    why: the queue name holds the tester's own stack prefix
-    ask: Worker queue address (the whole https address)
-    save: queueUrl
-
-  - do: "Check the address you pasted: {{queueUrl}}"
-    by: person
-    why: a wrong address would send the message somewhere else
-    expect: Does it hold /963217468693/ and end with -hero-background-events?
+      Check that Hero holds at least one DialStack account
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        docker exec curvectl-default-hero-db psql -U postgres -d hero_shared -At -c "SELECT count(*) FROM public.dialstack_accounts" | grep -x '[1-9][0-9]*'
 
   - do: >-
-      Start k3s. Run sudo systemctl start k3s, wait a minute, then run
-      kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml get nodes
-      (keep the --kubeconfig part on every kubectl command, so that no other cluster is touched).
-    by: person
-    why: needs sudo
-    expect: Is the one node Ready?
+      Read the queue address of the local Worker and refuse anything but a sandbox background events queue
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        export LC_ALL=C
+        u=$(docker exec curvectl-default-hero-dotnet-worker printenv HERO_BACKGROUNDEVENTSQUEUE__QUEUEURL) || exit 1
+        re='^https://sqs\.us-east-1\.amazonaws\.com/963217468693/[A-Za-z0-9_-]+-hero-background-events$'
+        [[ "$u" =~ $re ]] || { echo "refused: $u" >&2; exit 1; }
+        printf '%s\n' "$u"
+    save: queue
 
   - do: >-
-      Render only the CronJob template of pull request 4305, without checking out the branch. Run
-      mkdir -p /tmp/phone-208/chart/templates &&
-      git -C ~/repos/infrastructure_configuration/master log -1 --format=%h origin/PHONE-208_telephony_call_sweep_cronjob &&
-      git -C ~/repos/infrastructure_configuration/master show origin/PHONE-208_telephony_call_sweep_cronjob:roles/hero-k8s/files/hero-server/templates/hero-dotnet-telephony-call-sweep-cronjob.yml > /tmp/phone-208/chart/templates/cronjob.yml &&
-      printf 'apiVersion: v2\nname: hero-server\nversion: 0.0.0\n' > /tmp/phone-208/chart/Chart.yaml &&
-      helm template hero /tmp/phone-208/chart --set environment=local --set aws.cliImage=public.ecr.aws/aws-cli/aws-cli:2.0.6 > /tmp/phone-208/cronjob.yml && echo RENDERED
-    by: person
-    why: alice has no terminal snippet
-    expect: Did it print f39f13161 (or a newer commit that you know about) and then RENDERED?
+      Start k3s and wait until its node is Ready
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        sudo -n systemctl start k3s || exit 1
+        for i in $(seq 1 30); do
+          kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml wait --for=condition=Ready node --all --timeout=5s && exit 0
+          sleep 5
+        done
+        exit 1
+      timeoutMs: 330000
 
   - do: >-
-      Replace the shared cloud queue address with your local one. Nothing is applied yet. Run
-      sed -i 's#https://sqs\.us-east-1\.amazonaws\.com/440052211244/[^"]*#{{queueUrl}}#' /tmp/phone-208/cronjob.yml
-    by: person
-    why: alice has no terminal snippet
-    expect: Did the command finish with no error?
+      Render only the CronJob template of pull request 4305 at commit f39f13161, without checking out the
+      branch. A newer commit fails this step: read the change, then edit the hash here.
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        set -e
+        repo=$HOME/repos/infrastructure_configuration/master
+        ref=origin/PHONE-208_telephony_call_sweep_cronjob
+        head=$(git -C "$repo" log -1 --format=%h $ref)
+        echo "$head"
+        [[ "$head" == f39f13161* ]]
+        rm -rf /tmp/phone-208
+        mkdir -p /tmp/phone-208/chart/templates
+        git -C "$repo" show $ref:roles/hero-k8s/files/hero-server/templates/hero-dotnet-telephony-call-sweep-cronjob.yml > /tmp/phone-208/chart/templates/cronjob.yml
+        printf 'apiVersion: v2\nname: hero-server\nversion: 0.0.0\n' > /tmp/phone-208/chart/Chart.yaml
+        helm template hero /tmp/phone-208/chart --set environment=local --set aws.cliImage=public.ecr.aws/aws-cli/aws-cli:2.0.6 > /tmp/phone-208/cronjob.yml
 
   - do: >-
-      DANGER CHECK before anything is applied. Run
-      grep -c 440052211244 /tmp/phone-208/cronjob.yml; grep -o 'https://sqs[^"]*' /tmp/phone-208/cronjob.yml
-      If the first line is not 0, answer no and stop.
-    by: person
-    why: account 440052211244 is the shared cloud account
-    expect: Is the first line 0, and is the second line exactly {{queueUrl}}?
+      Replace the shared cloud queue address in the rendered file with the local one (nothing is applied yet)
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        python3 -I - <<'PY'
+        import os, pathlib, re, sys
+        p = pathlib.Path('/tmp/phone-208/cronjob.yml')
+        u = os.environ['QUEUE_ADDR']
+        if not re.fullmatch(r'https://sqs\.us-east-1\.amazonaws\.com/963217468693/[A-Za-z0-9_-]+-hero-background-events', u):
+            sys.exit('the queue address is not a sandbox background events queue')
+        new, n = re.subn(r'https://sqs\.us-east-1\.amazonaws\.com/440052211244/[^"\s]*', lambda m: u, p.read_text())
+        if n != 1 and not (n == 0 and u in new):
+            sys.exit('expected one cloud queue address, found %d' % n)
+        p.write_text(new)
+        PY
+      env: { QUEUE_ADDR: "{{queue.stdout}}" }
 
   - do: >-
-      Apply the CronJob. The command applies nothing if the cloud account is still in the file. Run
-      K=/etc/rancher/k3s/k3s.yaml; ! grep -q 440052211244 /tmp/phone-208/cronjob.yml &&
-      kubectl --kubeconfig $K create namespace hero --dry-run=client -o yaml | kubectl --kubeconfig $K apply -f - &&
-      kubectl --kubeconfig $K -n hero create serviceaccount hero-server-sa --dry-run=client -o yaml | kubectl --kubeconfig $K apply -f - &&
-      kubectl --kubeconfig $K -n hero apply -f /tmp/phone-208/cronjob.yml
-    by: person
-    why: alice has no terminal snippet
-    expect: Does the last line say cronjob.batch/hero-send-telephony-call-sweep created (or configured)?
+      DANGER CHECK before anything is applied: account 440052211244 is nowhere in the file, and the file's
+      queue address is the local one
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        f=/tmp/phone-208/cronjob.yml
+        test -s "$f" || exit 1
+        if grep -q 440052211244 "$f"; then echo "the shared cloud account is still in the file" >&2; exit 1; fi
+        found=$(grep -o 'https://sqs[^" ]*' "$f")
+        [ -n "$QUEUE_ADDR" ] && [ "$found" = "$QUEUE_ADDR" ] || { echo "the file's queue address is not the saved one" >&2; exit 1; }
+      env: { QUEUE_ADDR: "{{queue.stdout}}" }
 
   - do: >-
-      See how long your sandbox credentials last. This prints only the expiry time. Sign in again first if it has
-      passed. Run
+      Apply the CronJob, its namespace and its service account to k3s (the danger check runs again first)
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        f=/tmp/phone-208/cronjob.yml
+        test -s "$f" || exit 1
+        if grep -q 440052211244 "$f"; then echo "the shared cloud account is still in the file" >&2; exit 1; fi
+        found=$(grep -o 'https://sqs[^" ]*' "$f")
+        [ -n "$QUEUE_ADDR" ] && [ "$found" = "$QUEUE_ADDR" ] || { echo "the file's queue address is not the saved one" >&2; exit 1; }
+
+        set -e
+        kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml create namespace hero --dry-run=client -o yaml | kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml apply -f -
+        kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero create serviceaccount hero-server-sa --dry-run=client -o yaml | kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero apply -f -
+        kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero apply -f "$f"
+      env: { QUEUE_ADDR: "{{queue.stdout}}" }
+
+  - do: |-
+      See how long your sandbox credentials last. In a terminal, sign in again if they have passed, then run this command, which prints only the expiry time:
       aws configure export-credentials --profile sandbox --format env-no-export | grep EXPIRATION
     by: person
-    why: the overnight run needs credentials that are still valid at 08:00 UTC
+    why: judging whether the credentials last the night
     expect: Does it print nothing (a key that does not expire), or a time later than the next 08:00 UTC?
 
-  - do: >-
-      Give the pod your sandbox credentials. Nothing secret is printed; do not open or copy the Secret. Run
+  - do: |-
+      Give the pod your sandbox credentials. Nothing secret is printed; do not open or print the Secret. In a terminal, run
+      kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero delete secret aws-sweep-credentials --ignore-not-found &&
       aws configure export-credentials --profile sandbox --format env-no-export |
       kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero create secret generic aws-sweep-credentials --from-env-file=/dev/stdin
     by: person
-    why: alice must never see a credential
+    why: the tester handles the credentials
     expect: Does it say secret/aws-sweep-credentials created?
 
   - do: >-
-      Hand the Secret and the region to the CronJob. A k3s pod has no cloud role, so it needs both. Run
-      K=/etc/rancher/k3s/k3s.yaml;
-      kubectl --kubeconfig $K -n hero set env cronjob/hero-send-telephony-call-sweep --from=secret/aws-sweep-credentials &&
-      kubectl --kubeconfig $K -n hero set env cronjob/hero-send-telephony-call-sweep AWS_DEFAULT_REGION=us-east-1
-    by: person
-    why: alice has no terminal snippet
-    expect: Did both commands finish with no error?
+      Hand the Secret and the region to the CronJob, because a k3s pod has no cloud role
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        set -e
+        kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero set env cronjob/hero-send-telephony-call-sweep --from=secret/aws-sweep-credentials
+        kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero set env cronjob/hero-send-telephony-call-sweep AWS_DEFAULT_REGION=us-east-1
 
   - do: >-
-      Row 208-01, schedule. Run
-      kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero get cronjob hero-send-telephony-call-sweep -o yaml | grep -E 'schedule:|timeZone:'
-    by: person
-    why: alice has no terminal snippet
-    expect: Is the schedule 0 8 * * *?
-
-  - do: Row 208-01, time zone. Read the timeZone line of the same output.
-    by: person
-    why: alice has no terminal snippet
-    expect: Is the time zone Etc/UTC?
+      Row 208-01: the CronJob has schedule 0 8 * * * and time zone Etc/UTC
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero get cronjob hero-send-telephony-call-sweep -o json
+    expect:
+      json: { spec.schedule: "0 8 * * *", spec.timeZone: "Etc/UTC" }
 
   - do: >-
-      Read the marks before the Job runs, and note what it shows (no row is normal on a new stack). Run
-      docker exec curvectl-default-hero-db psql -U postgres -d hero -c 'SELECT dialstack_account_id, last_swept_to, updated_at FROM "{{practice}}".telephony_call_sweep_marks'
-    by: person
-    why: alice has no terminal snippet
-    ask: last_swept_to before the Job (type none if there is no row)
+      Read the mark of the practice before the Job runs (none means no row yet)
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        [[ "$PRACTICE" =~ ^[a-z0-9_]+$ ]] || exit 1
+        echo "SELECT coalesce(max(last_swept_to)::text, 'none') FROM \"$PRACTICE\".telephony_call_sweep_marks;" | docker exec -i curvectl-default-hero-db psql -U postgres -d hero -At -v ON_ERROR_STOP=1
+      env: { PRACTICE: "{{practice.stdout}}" }
     save: markBefore
 
   - do: >-
-      Row 208-02. Make a Job by hand from the CronJob and wait for it. Kubernetes deletes the Job 5 minutes after
-      it finishes, so go straight to the next step. Run
-      K=/etc/rancher/k3s/k3s.yaml;
-      kubectl --kubeconfig $K -n hero create job --from=cronjob/hero-send-telephony-call-sweep qa-call-sweep &&
-      kubectl --kubeconfig $K -n hero wait --for=condition=complete job/qa-call-sweep --timeout=180s
-    by: person
-    why: alice has no terminal snippet
-    expect: Does it end with job.batch/qa-call-sweep condition met?
+      Note the time before the Job, so that the log check reads this run only
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        date -u +%Y-%m-%dT%H:%M:%SZ
+    save: started
 
   - do: >-
-      Read the sender pod's log now. AccessDenied or a KMS error means your sandbox profile may not send to the
-      queue. Run
-      kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero logs job/qa-call-sweep
-    by: person
-    why: alice has no terminal snippet
-    expect: Does the log show a MessageId?
+      Row 208-02: make a Job by hand from the CronJob and wait for it to complete. A failure prints the pod's
+      log; AccessDenied or a KMS error means the sandbox profile may not send to the queue.
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero delete job qa-call-sweep --ignore-not-found || exit 1
+        kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero create job --from=cronjob/hero-send-telephony-call-sweep qa-call-sweep || exit 1
+        kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero wait --for=condition=complete job/qa-call-sweep --timeout=180s || { kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero logs job/qa-call-sweep; exit 1; }
+      timeoutMs: 250000
 
   - do: >-
-      Read the Worker's log. Run
-      docker logs --since 10m curvectl-default-hero-dotnet-worker 2>&1 | grep -i 'call sweep'
-    by: person
-    why: alice has no terminal snippet
-    expect: Is there a line "Sending DialStack call sweeps for N practices, as a nightly sweep." with N at least 1?
+      Row 208-02: the sender pod's log shows an SQS MessageId (Kubernetes deletes the Job 5 minutes after it
+      finishes)
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero logs job/qa-call-sweep
+    expect:
+      text: MessageId
 
   - do: >-
-      Wait a minute, then read the marks again. Before the Job, last_swept_to was {{markBefore}}. Run
-      docker exec curvectl-default-hero-db psql -U postgres -d hero -c 'SELECT dialstack_account_id, last_swept_to, updated_at FROM "{{practice}}".telephony_call_sweep_marks'
-    by: person
-    why: alice has no terminal snippet
-    expect: Is there a row now, with an updated_at from the last few minutes?
+      Row 208-02: the Worker logs, after the noted time, a nightly sweep for at least 1 practice
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        for i in $(seq 1 24); do
+          docker logs --since "$SINCE" curvectl-default-hero-dotnet-worker 2>&1 | grep -E 'Sending DialStack call sweeps for [1-9][0-9]* practices, as a nightly sweep\.' && exit 0
+          sleep 5
+        done
+        exit 1
+      env: { SINCE: "{{started.stdout}}" }
+      timeoutMs: 180000
 
   - do: >-
-      Write down the practice name and the last_swept_to value. The second step file asks for both tomorrow.
-    by: person
-    why: a saved value does not carry into another step file
-    ask: last_swept_to now
+      Row 208-02: the practice's mark has a new row or a later last_swept_to. A mark that stays can be a
+      nightly sweep holding it (a call still unsettled) or a sweep that stopped early (Curve Phones off, or
+      DialStack refused); read the Worker's log.
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        [[ "$PRACTICE" =~ ^[a-z0-9_]+$ ]] || exit 1
+        q="SELECT CASE WHEN max(last_swept_to) IS NULL THEN 'no row' WHEN :'before' = 'none' OR max(last_swept_to) > nullif(:'before', 'none')::timestamptz THEN 'moved' ELSE 'not moved' END FROM \"$PRACTICE\".telephony_call_sweep_marks;"
+        for i in $(seq 1 60); do
+          now=$(echo "$q" | docker exec -i curvectl-default-hero-db psql -U postgres -d hero -At -v ON_ERROR_STOP=1 -v before="$BEFORE")
+          if [ "$now" = moved ]; then echo moved; exit 0; fi
+          sleep 5
+        done
+        echo "$now" >&2
+        exit 1
+      env: { PRACTICE: "{{practice.stdout}}", BEFORE: "{{markBefore.stdout}}" }
+      timeoutMs: 400000
+
+  - do: >-
+      Read the mark that the second step file compares against
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        [[ "$PRACTICE" =~ ^[a-z0-9_]+$ ]] || exit 1
+        echo "SELECT coalesce(max(last_swept_to)::text, 'none') FROM \"$PRACTICE\".telephony_call_sweep_marks;" | docker exec -i curvectl-default-hero-db psql -U postgres -d hero -At -v ON_ERROR_STOP=1
+      env: { PRACTICE: "{{practice.stdout}}" }
     save: markAfter
 
-  - do: >-
-      Leave k3s, the local stack and the VM running for the file "nightly-call-sweep-next-morning". If you will
-      not run it, clean up now. Run
-      K=/etc/rancher/k3s/k3s.yaml;
-      kubectl --kubeconfig $K -n hero delete cronjob/hero-send-telephony-call-sweep secret/aws-sweep-credentials serviceaccount/hero-server-sa;
-      kubectl --kubeconfig $K -n hero delete job qa-call-sweep --ignore-not-found;
+  - do: |-
+      Write down the practice {{practice.stdout}} and the mark {{markAfter.stdout}}; the second step file asks for both. Then leave k3s, the stack and the VM running for the file nightly-call-sweep-next-morning. If you will not run it, clean up now in a terminal with
+      kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero delete cronjob/hero-send-telephony-call-sweep secret/aws-sweep-credentials serviceaccount/hero-server-sa job/qa-call-sweep --ignore-not-found;
       sudo systemctl stop k3s; rm -rf /tmp/phone-208
     by: person
     why: the tester decides whether to stay overnight
-    expect: Have you either left everything running for tomorrow, or run the whole cleanup?
+    expect: Have you written both values down, and either left everything running or run the whole cleanup?
