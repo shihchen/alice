@@ -1,0 +1,158 @@
+name: "On a real iPhone, a wired headset plugged in during a Curve Mobile call takes the call audio, and unplugging it gives the audio back"
+tags: [phone, mobile, suntory, call, ios, real-phone]
+needs:
+  browser: 1
+  mobile: 1
+covers: [PHONE-133, 133-15]
+steps:
+  - do: "Get a wired headset that fits the iPhone (its own plug, or EarPods with an adapter). Keep it unplugged, and turn off Bluetooth on the iPhone in Settings > Bluetooth"
+    by: person
+    why: "needs the headset and the iPhone in hand"
+    expect: "Is the wired headset unplugged and at hand, with Bluetooth off?"
+
+  - do: "Open Hero on {{target.tenant}}"
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.heroUrl}}"
+
+  - do: "Sign in if the browser window that alice opened shows the Curve sign-in page"
+    by: person
+    why: "the sign-in sends a code to the tester's own mailbox"
+    expect: "Does that window show Hero, signed in?"
+
+  - do: "Get the window ready to measure call sound"
+    by: script
+    snippet: suntory.soundProbe
+
+  - do: "Open Suntory in the same window"
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: "Read the phone seats that the seat picker offers"
+    by: script
+    snippet: suntory.listSeats
+    save: seats
+
+  - do: "Choose the Suntory seat for the far end, which must be a different line from the iPhone's line"
+    by: person
+    why: "only the tester knows which seat is free to use"
+    ask: "The seat picker offers: {{seats.names}}. Type the seat that Suntory should use"
+    save: seatChoice
+
+  - do: "Take the seat \"{{seatChoice}}\" in Suntory and wait until the phone panel reads Ready"
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seatChoice}}"
+
+  - do: "In TestFlight on the iPhone, install the Curve Mobile QA build that was made for {{target.tenant}}"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does TestFlight show that build as installed?"
+
+  - do: "Open Curve Mobile. Sign in with the test user, using {{target.tenant}}us0 as the Practice ID, and choose that user's own line (the app can start on None). Allow notifications and the microphone when the app asks"
+    by: person
+    why: "the sign-in needs the tester's own login"
+    expect: "Is the app signed in with your own line chosen?"
+
+  - do: "Type the extension of the line that Curve Mobile has chosen"
+    by: person
+    why: "the extension is on the phone's screen"
+    ask: "Extension of the iPhone's line"
+    save: iphoneExtension
+
+  - do: "Set up the sound of the computer. Suntory in alice's window sends a beep as its voice, and plays the iPhone's sound through the computer. Keep the computer's volume low and the iPhone away from the computer"
+    by: person
+    why: "only the tester can set the computer's sound"
+    expect: "Will you be able to tell the iPhone's sound apart from the computer's sound?"
+
+  - do: "Call the iPhone from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{iphoneExtension}}"
+
+  - do: "Answer the call on the iPhone, then open Curve Mobile's call screen if the iPhone does not show it"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does Curve Mobile's call screen show the call timer running?"
+
+  - do: "Check that Suntory's call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: "active"
+
+  - do: "Before plugging in, hold the iPhone to your ear. Then look at the audio button on the call screen"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Do you hear the beep from the iPhone's earpiece, with a button labelled Speaker that is off?"
+
+  - do: "During the call, plug the wired headset into the iPhone and put the headset on"
+    by: person
+    why: "a real cable goes into a real iPhone"
+    expect: "Do you hear the beep in the headset, and no longer from the iPhone itself?"
+
+  - do: "Look at the audio button on the call screen"
+    by: person
+    why: "read on a real phone"
+    expect: "Did the Speaker button change to a button labelled Audio with a headset icon?"
+
+  - do: "Tap Audio and read the list of routes, then close the list without choosing another route"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the list show Phone, Speaker and Headset, with Headset marked as the one in use?"
+
+  - do: "Speak into the headset's microphone. Keep counting aloud until the sound measurement in the next step has finished"
+    by: person
+    why: "needs a voice and ears"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear your words from the computer?"
+
+  - do: "Measure that Suntory sends and hears sound while the headset is in"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      seconds: 5
+      inbound: sound
+      outbound: sound
+
+  - do: "During the call, unplug the wired headset and hold the iPhone to your ear"
+    by: person
+    why: "a real cable comes out of a real iPhone"
+    expect: "Do you hear the beep from the iPhone's earpiece again, with the call still connected?"
+
+  - do: "Look at the audio button on the call screen"
+    by: person
+    why: "read on a real phone"
+    expect: "Is the button labelled Speaker again, and off?"
+
+  - do: "Speak into the iPhone. Keep counting aloud until the sound measurement in the next step has finished"
+    by: person
+    why: "needs a voice and ears"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear your words from the computer?"
+
+  - do: "Measure that Suntory sends and hears sound after the headset is out"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      seconds: 5
+      inbound: sound
+      outbound: sound
+
+  - do: "Hang up in Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Give the phone seat back in Suntory"
+    by: script
+    snippet: suntory.leaveSeat
+
+  - do: "Turn Bluetooth on again on the iPhone if you use it"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Is Bluetooth back to how you had it?"
