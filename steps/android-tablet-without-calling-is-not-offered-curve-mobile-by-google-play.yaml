@@ -1,0 +1,41 @@
+name: Google Play does not offer Curve Mobile to an Android tablet that cannot place calls, while an App Distribution build still installs
+tags: [phone, mobile, android, real-phone]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-418, 418-08]
+steps:
+  - do: "First check, before anything else: in your own browser, sign in to Play Console, open Curve Mobile and open Testing, then Internal testing. PHONE-458 puts the build there. Change nothing"
+    by: person
+    why: "Play Console is behind a two-factor Google sign-in"
+    expect: "Does Internal testing list a released build of Curve Mobile that testers can get?"
+
+  - do: "Check that the Android tablet cannot place calls: it is Wi-Fi only, or it has data without voice"
+    by: person
+    why: "only the tester can see the tablet"
+    expect: "Is the tablet unable to place a phone call?"
+
+  - do: "On the tablet, open the Play Store and check that the signed-in Google account is on the internal testers list of Curve Mobile"
+    by: person
+    why: "the Play Store is on the real tablet"
+    expect: "Is the Play Store signed in with an account on the internal testers list?"
+
+  - do: "Check that the tablet has no Curve Mobile app installed, and uninstall the app if it does"
+    by: person
+    why: "needs hands on the real tablet"
+    expect: "Is Curve Mobile absent from the tablet?"
+
+  - do: "On the tablet, open Curve Mobile's internal testing link, accept the invitation if asked, and follow the page's link to Google Play"
+    by: person
+    why: "only the Play Store app on a physical tablet applies the device filter"
+    expect: "Does the screen show Google Play's page or message about Curve Mobile?"
+
+  - do: "Read what the Play Store offers for Curve Mobile, and search the Play Store for the app by name as well"
+    by: person
+    why: "the Play Store is on the real tablet"
+    expect: "Does Google Play offer no way to install Curve Mobile on this tablet?"
+
+  - do: "On the tablet, open the App Distribution email for Curve Mobile (Jenkins qa-build-mobile-app build 73, or a newer build from main) and install that build"
+    by: person
+    why: "needs hands on the real tablet and the tester's invitation email"
+    expect: "Does the App Distribution build install on the tablet? Installing is the expected result"
