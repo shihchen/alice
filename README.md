@@ -47,6 +47,10 @@ windows open between clicks, so each step continues where the step before stoppe
   screenshot of every test window, with the text as its caption. Network records the API calls of
   the test windows during the step, requests and answers with bodies; the switch beside Run all
   records every step. A step file turns a tool on with `tools: [network]`.
+- **Test briefing** sits beside End run, and beside Start run once a run exists. The button shows the
+  run as a short text for a Jira card: the expected behavior (the step file's `name:`), the result,
+  and one line per step with PASS, FAIL or NOT RUN. Copy puts the text on the clipboard.
+  `alice briefing steps/x.yaml` prints the same text for the last run.
 - **A captured call becomes a step**: open a call under "Show the calls", tick "API step" or any
   security check, and press "Add to step file". Alice writes the new steps after the current step
   and replaces the run's own values with `{{names}}`.
@@ -166,6 +170,11 @@ steps:
     save: seats
 ```
 
+`auth: client admin` sends the token that an earlier `oauth.clientToken` step kept under the name
+`admin`. That snippet signs in as a client with the client's own secret, read from `{{env.NAME}}` or
+from AWS Secrets Manager with `awsSecret: { id, key, profile, region }`, and keeps the token in
+memory only. `make.name` gives a run its own name for a record that the run creates.
+
 Alice reports each failed check by name. An API step needs no password in the step file, because
 `auth: window <name>` borrows the sign-in that a person or a script made in that window.
 
@@ -225,6 +234,7 @@ A security step sends a call that the server must refuse, and passes when the se
 | `headers` | the call as written | the answer carries the headers under `expect: { header: }` |
 | `cookie-flags` | nothing; alice reads the window's cookies for the address | each cookie carries Secure, HttpOnly and SameSite Lax or Strict |
 | `plain-http` | the address over `http://` | no connection, a redirect to `https://`, or 400, 403, 404 or 426 |
+| `bad-token` | the call with the kept client token (`auth: client <name>`) and a changed signature | 401 |
 | `dpop.missing` | a token renewal with no DPoP proof | 400 and no new access token |
 | `dpop.wrong-key` | a renewal with a proof from another key | 400 and no new access token |
 | `dpop.replayed` | a renewal with the proof of the last passed renewal | 400 and no new access token |
@@ -236,7 +246,8 @@ A security step sends a call that the server must refuse, and passes when the se
 The `dpop.*` checks work on a sign-in that the snippet `dpop.signIn` makes: it opens the sign-in
 page for the mobile client in a test window, reads the code off the redirect to the app's address,
 and trades the code for tokens with a key that alice makes. Alice keeps the key and the tokens in
-memory only. `steps/dpop-renewal-refusals.yaml` is the worked example for PHONE-515 and PHONE-517.
+memory only. `dpop.readToken` then checks that the access token names that key (`bound: true`).
+`steps/dpop-renewal-refusals.yaml` is the worked example for PHONE-515 and PHONE-517.
 
 On a live tenant alice sends a security step only as GET, unless the step says `live: allowed`
 under `with:`. An address that names a live tenant counts as live in every run. Run attack step

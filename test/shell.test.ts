@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -53,7 +53,8 @@ describe('shell.run', () => {
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
-  it('stops waiting for a child that left the group', async () => {
+  // macOS ships no setsid command.
+  it.skipIf(spawnSync('sh', ['-c', 'command -v setsid']).status !== 0)('stops waiting for a child that left the group', async () => {
     const started = Date.now();
     await expect(shell({ command: 'setsid sleep 8', timeoutMs: 300 })).rejects.toThrow('did not finish in 0.3 s');
     expect(Date.now() - started).toBeLessThan(3000);

@@ -2,7 +2,7 @@ name: A copied mobile sign-in is useless without the phone's key
 tags: [phone, mobile, security, dpop, sandbox-only]
 needs:
   browser: 1
-covers: [PHONE-515, PHONE-517]
+covers: [PHONE-515, PHONE-517, 515-07]
 steps:
   - do: Sign in on {{target.tenant}} as the mobile client, with a key that alice makes; type the user name and password if the window asks
     by: script
@@ -10,6 +10,13 @@ steps:
     with:
       ssoUrl: "{{target.ssoUrl}}"
     save: signIn
+
+  - do: The access token of the sign-in names alice's key and lives 900 seconds
+    by: script
+    snippet: dpop.readToken
+    with:
+      bound: true
+    save: token
 
   - do: Renew the sign-in with the right key and get a new access token
     by: script
