@@ -1,0 +1,89 @@
+name: Curve Mobile on a real iPhone registers for regular pushes at sign-in and removes the registration at sign-out
+tags: [phone, mobile, sign-in, real-phone, ios]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-328, 328-17, 328-19, 328-18, 328-20]
+steps:
+  - do: On the iPhone, delete Curve Mobile if it is installed. The iPhone may label the app Curve Dental
+    by: person
+    why: the app is deleted on a real iPhone
+    expect: Is Curve Mobile gone from the iPhone?
+
+  - do: In TestFlight on the iPhone, install the Curve Mobile QA build that was made from the PHONE-328 branch for {{target.tenant}}
+    by: person
+    why: TestFlight runs on the real iPhone
+    expect: Does TestFlight show that build as the installed one?
+
+  - do: Connect the VPN on the iPhone
+    by: person
+    why: the VPN is switched on the real iPhone
+    expect: Does the iPhone show the VPN as connected?
+
+  - do: Open Curve Mobile and sign in with your test user (user A), using {{target.tenant}}us0 as the Practice ID. Choose user A's own line. This build should not ask to allow notifications; if the iPhone asks anyway, tap Don't Allow
+    by: person
+    why: sign-in by hand on a real iPhone
+    expect: Is user A signed in with user A's own line chosen?
+
+  - do: Read the clock and type the time of the sign-in
+    by: person
+    why: the clock is read by the tester
+    ask: Time of the sign-in
+    save: signInTime
+
+  - do: Open the iPhone's Settings, find Curve Mobile and look at its notification setting
+    by: person
+    why: the setting is on the real iPhone
+    expect: Are notifications for Curve Mobile not allowed (switched off, or no notification entry at all)?
+
+  - do: Wait a minute, then read user A's rows in Hero's table mobile_push_devices for the practice {{target.tenant}}us0. Read the columns kind, app_id, dialstack_user_id, user_id, created_at and installation_id, and leave the token column out. Look for a row of kind apns with app_id com.curvedental.mobile.qa, created just after {{signInTime}} (Hero may show the time in UTC). Type found or missing
+    by: person
+    why: the tester reads Hero's database
+    ask: Is the new apns row found or missing
+    save: apnsRow
+
+  - do: You typed {{apnsRow}}. If the row is found, check that its dialstack_user_id is empty (NULL) and its user_id is user A's Hero user id. If the row is missing, write that fact on the PHONE-328 card; a missing row does not fail the card, because Apple's production service then also waits for the notification permission
+    by: person
+    why: the tester reads Hero's database and writes on the card
+    expect: Is the row either found with both values right, or missing and recorded on the card?
+
+  - do: Type the installation_id of the new apns row, or none if the row is missing
+    by: person
+    why: the value is in Hero's table
+    ask: installation_id of the apns row, or none
+    save: installationId
+
+  - do: Optional check, needs an Apple Developer account on Curve's team. If the apns row is missing or you have no such account, press Skip on this step and the three steps after it that use Apple's console. Otherwise open Apple's Push Notifications Console in a browser, pick Curve's team and the app com.curvedental.mobile.qa
+    by: person
+    why: a signed-in page of Curve's Apple Developer team
+    expect: Does the console show the app com.curvedental.mobile.qa under Curve's team?
+
+  - do: Create a notification with environment Production, push type alert and priority 10. Copy the token of the new apns row from Hero's table straight into the console's device token field, and put it nowhere else. Keep this browser tab open for the last check
+    by: person
+    why: the push credential goes from Hero's table to Apple's console by hand
+    expect: Is the notification filled in and ready to send?
+
+  - do: Put Curve Mobile in the background by going to the iPhone's home screen, without swiping the app away
+    by: person
+    why: done on the real iPhone
+    expect: Is the iPhone on its home screen with Curve Mobile still running in the background?
+
+  - do: Send the notification from the console and read its delivery log, which may take a minute. No banner is expected, because notifications are not allowed
+    by: person
+    why: Apple's delivery log is read in the console
+    expect: Does the delivery log show the push delivered to the device?
+
+  - do: Open Curve Mobile and sign out
+    by: person
+    why: sign-out by hand on a real iPhone
+    expect: Does the app show the sign-in screen?
+
+  - do: Read Hero's table mobile_push_devices for {{target.tenant}}us0 again, leaving the token column out. The installation_id you typed was {{installationId}}. If you typed none, look for any apns row of user A with app_id com.curvedental.mobile.qa
+    by: person
+    why: the tester reads Hero's database
+    expect: Does Hero hold no row for this iPhone's installation (no row with that installation_id, or, if you typed none, no such apns row of user A)?
+
+  - do: Optional check, only if you sent the notification before sign-out; otherwise press Skip. In the same console tab, send the same notification to the same device token again and read the delivery log
+    by: person
+    why: Apple's delivery log is read in the console
+    expect: Does the delivery log show the push discarded, with no delivery?
