@@ -261,7 +261,8 @@ a value to `save:`.
 
 `~/.claude/lib/sync-alice.sh` keeps this repo the same on the Mac, the Hyper-V VM and the WSL
 laptop. After a Claude turn that changed a file here, the Stop hook checks that alice builds,
-saves the change to `main`, pushes, and asks the other two machines to pull and rebuild `dist/`.
+saves the change to `main`, pushes, and asks the other two machines to pull and rebuild `dist/`. Run the script by hand after an edit
+made outside a Claude session.
 
 ## Tests
 
