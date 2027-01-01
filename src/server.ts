@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDocument } from 'yaml';
+import { briefing } from './briefing.js';
 import { latestRunDir, readRun } from './runlog.js';
 import { LiveRun, type StepChange } from './runner.js';
 import type { Call } from './session.js';
@@ -483,6 +484,12 @@ export function startServer(opts: ServeOptions): Promise<Server> {
     if (path === '/api/state') {
       const { rel, path: file } = fileAt(url.searchParams.get('file'));
       return send(res, 200, stateOf(rel, file));
+    }
+    if (path === '/api/briefing') {
+      const { rel, path: at } = fileAt(url.searchParams.get('file'));
+      const file = loadStepFile(at);
+      const dir = (active?.rel === rel ? active.live.dir : undefined) ?? latestRunDir(runsRoot, file.slug, file.path);
+      return send(res, 200, { text: briefing(file, dir ? readRun(dir) : []) });
     }
     if (path === '/api/devices') return send(res, 200, await listDevices());
     if (path === '/api/events') {

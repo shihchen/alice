@@ -7,7 +7,7 @@ import { findSnippet, type SnippetContext } from './snippets/registry.js';
 import { findTool, type ToolContext } from './tools/registry.js';
 import { pastedValue } from './stepfile.js';
 import type { Ask, Doer, Mode, Outcome, Step, StepFile, StepResult } from './types.js';
-import { keys, sessions } from './vault.js';
+import { clientTokens, keys, sessions } from './vault.js';
 import { render } from './vars.js';
 
 export type ExplorerDoer = (step: Step, ctx: SnippetContext) => Promise<StepResult>;
@@ -115,6 +115,7 @@ export class LiveRun {
     // A sign-in that an earlier run kept must never serve this run, which may point at another tenant.
     keys.clear();
     sessions.clear();
+    clientTokens.clear();
     this.log = new RunLog(opts.runsRoot, file.slug);
     this.session = opts.session ?? new Session({ headed: opts.headed, slowMoMs: opts.slowMoMs ?? 0, fresh: opts.fresh, record: opts.record });
     for (const name of file.tools) this.switches.set(name, { run: true, steps: new Set() });

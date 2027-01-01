@@ -240,6 +240,7 @@ function controlPanel() {
       h('div', { class: 'row' },
         h('button', { class: 'primary', disabled: !!S.other, onclick: () => post('start', { file: S.rel, targets: targetsToSend(), fresh: draft('fresh', false) === true }) }, 'Start run'),
         h('label', { style: 'min-width:0' }, h('input', { type: 'checkbox', checked: draft('fresh', false) === true, onchange: (e) => drafts.set('fresh', e.target.checked) }), ' forget the saved sign-in'),
+        S.entries.length ? briefingButton() : '',
         S.other ? h('span', { class: 'problem' }, `The run of "${S.other.name}" is still open. `, h('a', { href: `/run?file=${encodeURIComponent(S.other.rel)}` }, 'Go there')) : '',
         S.end ? h('span', { class: 'muted' }, `Below: the last run, ${S.end.passed ? 'passed' : 'not passed'}, ${when(S.end.at)}.`) : S.entries.length ? h('span', { class: 'muted' }, 'Below: the last run, which did not finish.') : ''),
       S.file.who.map((line) => h('div', { class: 'muted' }, line)));
@@ -249,9 +250,42 @@ function controlPanel() {
       h('button', { class: 'primary', disabled: busy, onclick: () => post('run-to', { n: total }) }, 'Run all'),
       h('button', { disabled: S.auto === undefined, onclick: () => post('stop') }, 'Stop after this step'),
       h('button', { onclick: () => { if (confirm('End the run and close the test windows?')) post('end'); } }, 'End run'),
+      briefingButton(),
       switches.map((t) => h('label', { style: 'min-width:0', title: t.about },
         h('input', { type: 'checkbox', checked: S.switches[t.name]?.run === true, onchange: (e) => post('switch', { tool: t.name, on: e.target.checked }) }), ` ${t.label}: every step`)),
       h('span', { class: 'muted' }, status)));
+}
+
+let briefingText;
+
+async function showBriefing() {
+  const out = await get(`/api/briefing?file=${encodeURIComponent(S.rel)}`).catch((e) => toast(e.message));
+  if (!out) return;
+  briefingText = out.text;
+  redraw(drawRun);
+}
+
+async function copyBriefing() {
+  const box = document.getElementById('briefing');
+  box.select();
+  // A page opened from another machine over http has no clipboard access, so the old copy command is the fallback.
+  const done = await navigator.clipboard?.writeText(briefingText).then(() => true, () => false) ?? false;
+  toast(done || document.execCommand('copy') ? 'Copied. Paste the text into the Jira card.' : 'Press Ctrl-C or Cmd-C to copy the selected text.');
+}
+
+function briefingButton() {
+  return h('button', { title: 'Show this run as a short text for a Jira card', onclick: showBriefing }, 'Test briefing');
+}
+
+function briefingPanel() {
+  if (briefingText === undefined) return '';
+  return h('section', { class: 'panel' },
+    h('h2', {}, 'Test briefing'),
+    h('textarea', { id: 'briefing', readonly: true, rows: Math.min(30, briefingText.split('\n').length + 1), style: 'width:100%;font:13px ui-monospace,monospace' }, briefingText),
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: copyBriefing }, 'Copy'),
+      h('button', { onclick: showBriefing }, 'Refresh'),
+      h('button', { onclick: () => { briefingText = undefined; redraw(drawRun); } }, 'Close')));
 }
 
 function evidenceUrl(name) {
@@ -431,6 +465,7 @@ function drawRun() {
   put(root, 
     targetPanel(),
     controlPanel(),
+    briefingPanel(),
     S.file.steps.map(card),
     S.lines.length ? h('section', { class: 'panel' }, h('h2', {}, 'Runner messages'), h('div', { class: 'log' }, S.lines.join('\n'))) : '',
   );

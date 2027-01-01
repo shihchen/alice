@@ -1,5 +1,6 @@
 import { redactBody, redactHeader, redactHeaders, redactNamed, redactUrl } from '../redact.js';
 import { loadSettings } from '../settings.js';
+import { clientTokens } from '../vault.js';
 import type { SnippetContext } from './registry.js';
 
 export interface Sent {
@@ -7,7 +8,7 @@ export interface Sent {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
-  // "window main" sends the request with the sign-in cookies of that test window.
+  // "window main" sends the request with the sign-in cookies of that test window; "client admin" sends the token that oauth.clientToken kept under "admin".
   auth?: string;
 }
 
@@ -54,7 +55,13 @@ export function guard(ctx: SnippetContext, args: Record<string, unknown>, sent: 
 export async function send(ctx: SnippetContext, sent: Sent): Promise<Reply> {
   const method = sent.method ?? 'GET';
   const window = /^window\s+(\S+)$/.exec(sent.auth ?? '')?.[1];
-  if (sent.auth && !window) throw new Error(`"auth" must read "window <name>", such as "window main"; the step says "${sent.auth}"`);
+  const client = /^client\s+(\S+)$/.exec(sent.auth ?? '')?.[1];
+  if (sent.auth && !window && !client) throw new Error(`"auth" must read "window <name>" or "client <name>", such as "window main"; the step says "${sent.auth}"`);
+  if (client) {
+    const kept = clientTokens.get(client);
+    if (!kept) throw new Error(`no token is kept under "${client}"; run an oauth.clientToken step first`);
+    sent = { ...sent, headers: { ...sent.headers, authorization: `Bearer ${kept.token}` } };
+  }
   let status: number;
   let headers: Record<string, string>;
   let text: string;

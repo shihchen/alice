@@ -4,6 +4,7 @@ import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { briefing } from './briefing.js';
 import { loadExtensions } from './extend.js';
 import { latestRunDir, readRun } from './runlog.js';
 import { run } from './runner.js';
@@ -40,6 +41,7 @@ const HELP = `alice: run a step file whose steps a script, a person or the Explo
   alice publish <step file> [--no-push]   run the strict check, commit and push the step file alone, print the report's fixed lines
   alice list [dir] [--tag <tag>]   list the step files in a folder (default: steps) with their last result; --tag keeps the files with that tag
   alice snippets              list the snippets a script step can name
+  alice briefing <step file> [--runs <dir>]   print the last run as a short text for a Jira card: the expected behavior, the result and each step
 `;
 
 async function main(argv: string[]): Promise<number> {
@@ -56,6 +58,7 @@ async function main(argv: string[]): Promise<number> {
   if (command === 'check') return check(rest);
   if (command === 'brief') return brief(rest);
   if (command === 'publish') return publish(rest);
+  if (command === 'briefing') return briefingCommand(rest);
   if (command === 'list') return list(rest);
   if (command === 'run') return runCommand(rest);
   if (command === 'serve') return serve(rest);
@@ -344,6 +347,17 @@ function terminalAsk(): Ask {
       }
     },
   };
+}
+
+function briefingCommand(args: string[]): number {
+  const runsAt = args.indexOf('--runs');
+  const runsRoot = runsAt >= 0 ? args[runsAt + 1] : 'runs';
+  const paths = args.filter((a, i) => !a.startsWith('--') && (runsAt < 0 || i !== runsAt + 1));
+  if (paths.length !== 1) return usage('alice briefing takes one step file');
+  const file = loadStepFile(paths[0]);
+  const dir = latestRunDir(runsRoot, file.slug, file.path);
+  process.stdout.write(briefing(file, dir ? readRun(dir) : []));
+  return 0;
 }
 
 function usage(message: string): number {

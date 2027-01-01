@@ -12,3 +12,5 @@ import './phones-entry.js';
 import './sound.js';
 import './adb.js';
 import './mobile.js';
+import './oauth.js';
+import './make.js';
