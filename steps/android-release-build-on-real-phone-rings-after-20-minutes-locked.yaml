@@ -63,6 +63,11 @@ steps:
     why: "the sign-in sends a code to the tester's own mailbox"
     expect: "Does the window show Hero's schedule, past the sign-in page?"
 
+  - do: "Unplug the Android phone from the computer and from any charger, because Android saves power only on a phone that is not charging"
+    by: person
+    why: "needs hands on the real phone"
+    expect: "Is the phone running on its battery?"
+
   - do: "Press Home on the Android phone, lock the phone with its side button, then read the clock and type the time"
     by: person
     why: "needs hands on the real phone"

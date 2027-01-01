@@ -1,5 +1,5 @@
-name: Curve Mobile on a real iPhone carries sound both ways on calls from Suntory after a reinstall, a restart and a new sign-in
-tags: [phone, mobile, suntory, call, ios, real-phone]
+name: Curve Mobile on a real iPhone carries sound both ways on calls from Suntory after a reinstall, a restart, a sign-out and an ended session
+tags: [phone, mobile, suntory, call, ios, real-phone, sandbox-only]
 needs:
   browser: 0
   mobile: 1
@@ -78,39 +78,54 @@ steps:
     why: "alice's browser sends a test tone, and a person's voice needs your own browser"
     expect: "Did the call end on the iPhone and in Suntory?"
 
-  - do: "Open Curve Mobile, check that it is still signed in, then go to the home screen without swiping the app away"
+  - do: "Open Curve Mobile and sign out"
     by: person
     why: "done by hand on a real iPhone"
-    expect: "Was the app signed in, and is the iPhone now on its home screen?"
+    expect: "Does the app show the sign-in screen?"
+
+  - do: "Swipe Curve Mobile away in the app switcher, open it again and wait 30 seconds on the sign-in screen"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Does the app still show the sign-in screen?"
+
+  - do: "On the sign-in screen, sign in with your test user, using {{target.tenant}}us0 as the Practice ID, and choose that user's own line (the app can start on None). Wait a minute, so that the line can register for calls"
+    by: person
+    why: "sign-in by hand on a real iPhone"
+    expect: "Is the app signed in with your own line chosen?"
+
+  - do: "Go to the iPhone's home screen without swiping Curve Mobile away"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Is the iPhone on its home screen?"
 
   - do: "Check that the VPN on the iPhone is still connected, and connect it if it is not"
     by: person
     why: "done by hand on a real iPhone"
     expect: "Does the iPhone show the VPN as connected?"
 
-  - do: "Call 2 (app in the background). Caller: in Suntory, call extension {{iphoneExtension}}"
+  - do: "Call 2 (signed in again after a sign-out). Caller: in Suntory, call extension {{iphoneExtension}}"
     by: person
     why: "alice's browser sends a test tone, and a person's voice needs your own browser"
     expect: "Does Suntory show the call going out?"
 
-  - do: "Call 2 (app in the background). Tap Accept on the banner on the iPhone"
+  - do: "Call 2 (signed in again after a sign-out). Tap Accept on the banner on the iPhone"
     by: person
     why: "done by hand on a real iPhone"
     expect: "Did the iPhone show the incoming call, and does its call timer run after Accept?"
 
-  - do: "Call 2 (app in the background). Caller: speak into the computer's microphone while the person with the iPhone listens"
+  - do: "Call 2 (signed in again after a sign-out). Caller: speak into the computer's microphone while the person with the iPhone listens"
     by: person
     why: "needs ears at the iPhone"
-    say: "This is the caller in Suntory on call 2 (app in the background), counting one, two, three."
+    say: "This is the caller in Suntory on call 2 (signed in again after a sign-out), counting one, two, three."
     expect: "Do you hear the caller's voice on the iPhone?"
 
-  - do: "Call 2 (app in the background). Speak into the iPhone while the caller listens in Suntory"
+  - do: "Call 2 (signed in again after a sign-out). Speak into the iPhone while the caller listens in Suntory"
     by: person
     why: "needs ears at the computer"
-    say: "This is the iPhone on call 2 (app in the background), counting four, five, six."
+    say: "This is the iPhone on call 2 (signed in again after a sign-out), counting four, five, six."
     expect: "Does the caller hear your voice from the iPhone?"
 
-  - do: "Call 2 (app in the background). Hang up from Suntory"
+  - do: "Call 2 (signed in again after a sign-out). Hang up from Suntory"
     by: person
     why: "alice's browser sends a test tone, and a person's voice needs your own browser"
     expect: "Did the call end on the iPhone and in Suntory?"
@@ -152,12 +167,100 @@ steps:
     why: "alice's browser sends a test tone, and a person's voice needs your own browser"
     expect: "Did the call end on the iPhone and in Suntory?"
 
-  - do: "Open Curve Mobile and sign out"
+  - do: "Type the username of the user signed in on the iPhone, as Balvenie's Users table holds it: the sign-in name with its dots left out"
+    by: person
+    why: "only the tester knows which user the iPhone holds"
+    ask: "Username of the iPhone's user, without dots"
+    save: testUser
+
+  - do: "Swipe Curve Mobile away in the app switcher"
     by: person
     why: "done by hand on a real iPhone"
-    expect: "Does the app show the sign-in screen?"
+    expect: "Is Curve Mobile gone from the app switcher?"
 
-  - do: "On the sign-in screen, sign in with your test user, using {{target.tenant}}us0 as the Practice ID, and choose that user's own line (the app can start on None)"
+  - do: "Check that Balvenie holds at least one Curve Mobile session for the user"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        set -eu
+        export AWS_PROFILE=sandbox AWS_REGION=us-east-1
+        [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
+        [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
+        f=$(mktemp)
+        { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
+        docker exec curvectl-default-sso-db psql -U postgres -d sso -At -c "SELECT 'mobile_sessions=' || count(g.*) FROM \"Users\" u LEFT JOIN \"PersistedGrants\" g ON g.\"SubjectId\" = 'cdnewco:directory::' || u.\"Id\"::text AND g.\"ClientId\" = 'curve_mobile' WHERE u.\"Username\" = '$U'" </dev/null
+        EOF
+        } > "$f"
+        s=$(aws cloudformation describe-stacks --stack-name "qa-$INSTANCE-app" --query 'Stacks[].Outputs[?OutputKey==`ServerId`].OutputValue' --output text)
+        c=$(aws ssm send-command --instance-ids "$s" --document-name AWS-RunShellScript --parameters "commands=[\"echo $(base64 < "$f" | tr -d '\n') | base64 -d | bash\"]" --query Command.CommandId --output text)
+        for i in $(seq 1 40); do
+          sleep 2
+          st=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query Status --output text 2>/dev/null || echo Pending)
+          case "$st" in Pending|InProgress|Delayed) ;; *) break ;; esac
+        done
+        out=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text)
+        rm -f "$f"
+        echo "$out"
+        echo "$out" | grep -q '^Success'
+        echo "$out" | grep -qE 'mobile_sessions=[1-9]'
+      env:
+        INSTANCE: "{{target.tenant}}"
+        TESTUSER: "{{testUser}}"
+      timeoutMs: 240000
+    save: sessionsBefore
+
+  - do: "The next step deletes every Curve Mobile session of the user {{testUser}} on the instance {{target.tenant}}, on all of that user's devices. Check both names"
+    by: person
+    why: "a wrong name would sign out somebody else"
+    expect: "Is {{target.tenant}} your own sandbox instance, and is {{testUser}} the iPhone's test user?"
+
+  - do: "End the user's session on the server: copy the user's Curve Mobile session rows on the {{target.tenant}} instance and delete them"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        set -eu
+        export AWS_PROFILE=sandbox AWS_REGION=us-east-1
+        [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
+        [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
+        f=$(mktemp)
+        { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
+        set -e
+        P="docker exec curvectl-default-sso-db psql -U postgres -d sso -v ON_ERROR_STOP=1"
+        ID=$($P -At -c "SELECT \"Id\" FROM \"Users\" WHERE \"Username\" = '$U'" </dev/null)
+        [ "$(echo "$ID" | grep -c .)" = 1 ] || { echo "expected one user, got: $ID"; exit 1; }
+        W="\"ClientId\" = 'curve_mobile' AND \"SubjectId\" = 'cdnewco:directory::$ID'"
+        B=/root/persistedgrants-$(date +%Y%m%d-%H%M%S).csv
+        $P -c "COPY (SELECT * FROM \"PersistedGrants\" WHERE $W) TO STDOUT WITH CSV HEADER" </dev/null > "$B"
+        wc -l "$B"
+        $P -c "DELETE FROM \"PersistedGrants\" WHERE $W" </dev/null
+        EOF
+        } > "$f"
+        s=$(aws cloudformation describe-stacks --stack-name "qa-$INSTANCE-app" --query 'Stacks[].Outputs[?OutputKey==`ServerId`].OutputValue' --output text)
+        c=$(aws ssm send-command --instance-ids "$s" --document-name AWS-RunShellScript --parameters "commands=[\"echo $(base64 < "$f" | tr -d '\n') | base64 -d | bash\"]" --query Command.CommandId --output text)
+        for i in $(seq 1 40); do
+          sleep 2
+          st=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query Status --output text 2>/dev/null || echo Pending)
+          case "$st" in Pending|InProgress|Delayed) ;; *) break ;; esac
+        done
+        out=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text)
+        rm -f "$f"
+        echo "$out"
+        echo "$out" | grep -q '^Success'
+        echo "$out" | grep -qE 'DELETE [1-9]'
+      env:
+        INSTANCE: "{{target.tenant}}"
+        TESTUSER: "{{testUser}}"
+      timeoutMs: 240000
+    save: ended
+
+  - do: "Open Curve Mobile"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Does the app show the sign-in screen with \"You were signed out. Sign in again to keep using Curve Mobile.\"?"
+
+  - do: "On the sign-in screen, sign in with your test user, using {{target.tenant}}us0 as the Practice ID, and choose that user's own line (the app can start on None). Wait a minute, so that the line can register for calls"
     by: person
     why: "sign-in by hand on a real iPhone"
     expect: "Is the app signed in with your own line chosen?"
@@ -167,29 +270,29 @@ steps:
     why: "done by hand on a real iPhone"
     expect: "Is the iPhone on its home screen with the VPN connected?"
 
-  - do: "Call 4 (after a new sign-in). Caller: in Suntory, call extension {{iphoneExtension}}"
+  - do: "Call 4 (signed in again after the server ended the session). Caller: in Suntory, call extension {{iphoneExtension}}"
     by: person
     why: "alice's browser sends a test tone, and a person's voice needs your own browser"
     expect: "Does Suntory show the call going out?"
 
-  - do: "Call 4 (after a new sign-in). Tap Accept on the banner on the iPhone"
+  - do: "Call 4 (signed in again after the server ended the session). Tap Accept on the banner on the iPhone"
     by: person
     why: "done by hand on a real iPhone"
     expect: "Did the iPhone show the incoming call, and does its call timer run after Accept?"
 
-  - do: "Call 4 (after a new sign-in). Caller: speak into the computer's microphone while the person with the iPhone listens"
+  - do: "Call 4 (signed in again after the server ended the session). Caller: speak into the computer's microphone while the person with the iPhone listens"
     by: person
     why: "needs ears at the iPhone"
-    say: "This is the caller in Suntory on call 4 (after a new sign-in), counting one, two, three."
+    say: "This is the caller in Suntory on call 4 (signed in again after the server ended the session), counting one, two, three."
     expect: "Do you hear the caller's voice on the iPhone?"
 
-  - do: "Call 4 (after a new sign-in). Speak into the iPhone while the caller listens in Suntory"
+  - do: "Call 4 (signed in again after the server ended the session). Speak into the iPhone while the caller listens in Suntory"
     by: person
     why: "needs ears at the computer"
-    say: "This is the iPhone on call 4 (after a new sign-in), counting four, five, six."
+    say: "This is the iPhone on call 4 (signed in again after the server ended the session), counting four, five, six."
     expect: "Does the caller hear your voice from the iPhone?"
 
-  - do: "Call 4 (after a new sign-in). Hang up from Suntory"
+  - do: "Call 4 (signed in again after the server ended the session). Hang up from Suntory"
     by: person
     why: "alice's browser sends a test tone, and a person's voice needs your own browser"
     expect: "Did the call end on the iPhone and in Suntory?"

@@ -20,6 +20,11 @@ steps:
     why: "the Play Store is on the real tablet"
     expect: "Is the Play Store signed in with an account on the internal testers list?"
 
+  - do: "On an Android phone that can place calls, sign in to the Play Store with the same Google account, open Curve Mobile's internal testing link and follow it to Google Play. This shows that the account can get the app at all"
+    by: person
+    why: "only the Play Store on a real phone shows this"
+    expect: "Does Google Play offer Install (or Open, or Update) for Curve Mobile on the phone?"
+
   - do: "Check that the tablet has no Curve Mobile app installed, and uninstall the app if it does"
     by: person
     why: "needs hands on the real tablet"

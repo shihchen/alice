@@ -113,6 +113,12 @@ steps:
     say: "You should not hear this, the call is on hold."
     expect: "Do your words stay off the computer while the call is on hold?"
 
+  - do: "Write down what the computer plays while the Android phone holds the call. The plan asks that the far end \"hears hold\" and does not say what that is"
+    by: person
+    why: "needs ears at the computer"
+    ask: "Type what you heard during the hold: music, a beep, or silence"
+    save: holdSound
+
   - do: "Hold and resume: tap Hold again to resume"
     by: person
     why: "needs hands on a real phone"

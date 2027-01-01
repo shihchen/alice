@@ -80,6 +80,11 @@ steps:
     by: script
     snippet: suntory.hangUp
 
+  - do: "Before the app is closed: Check that the VPN on the iPhone is connected, and connect it if it is not. Do not open Curve Mobile"
+    by: person
+    why: "without the VPN the iPhone cannot reach the QA instance"
+    expect: "Does the iPhone show the VPN as connected?"
+
   - do: "Close Curve Mobile: swipe it away in the app switcher. Then lock the iPhone with its side button"
     by: person
     why: "the screen is on the real phone"
@@ -92,7 +97,7 @@ steps:
       command: |
         set -eu
         export AWS_PROFILE=sandbox AWS_REGION=us-east-1
-        [[ "$INSTANCE" =~ ^[a-z0-9-]+$ ]] || { echo "bad instance name"; exit 1; }
+        [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
         [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
         f=$(mktemp)
         { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
@@ -101,7 +106,11 @@ steps:
         } > "$f"
         s=$(aws cloudformation describe-stacks --stack-name "qa-$INSTANCE-app" --query 'Stacks[].Outputs[?OutputKey==`ServerId`].OutputValue' --output text)
         c=$(aws ssm send-command --instance-ids "$s" --document-name AWS-RunShellScript --parameters "commands=[\"echo $(base64 < "$f" | tr -d '\n') | base64 -d | bash\"]" --query Command.CommandId --output text)
-        sleep 10
+        for i in $(seq 1 40); do
+          sleep 2
+          st=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query Status --output text 2>/dev/null || echo Pending)
+          case "$st" in Pending|InProgress|Delayed) ;; *) break ;; esac
+        done
         out=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text)
         rm -f "$f"
         echo "$out"
@@ -110,8 +119,13 @@ steps:
       env:
         INSTANCE: "{{target.tenant}}"
         TESTUSER: "{{testUser}}"
-      timeoutMs: 120000
+      timeoutMs: 240000
     save: sessionsBefore
+
+  - do: "The next step deletes every Curve Mobile session of the user {{testUser}} on the instance {{target.tenant}}, on all of that user's devices. Check both names"
+    by: person
+    why: "a wrong name would sign out somebody else"
+    expect: "Is {{target.tenant}} your own sandbox instance, and is {{testUser}} the iPhone's test user?"
 
   - do: "End the user's session on the server: copy the user's Curve Mobile session rows on the {{target.tenant}} instance and delete them"
     by: script
@@ -120,7 +134,7 @@ steps:
       command: |
         set -eu
         export AWS_PROFILE=sandbox AWS_REGION=us-east-1
-        [[ "$INSTANCE" =~ ^[a-z0-9-]+$ ]] || { echo "bad instance name"; exit 1; }
+        [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
         [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
         f=$(mktemp)
         { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
@@ -137,7 +151,11 @@ steps:
         } > "$f"
         s=$(aws cloudformation describe-stacks --stack-name "qa-$INSTANCE-app" --query 'Stacks[].Outputs[?OutputKey==`ServerId`].OutputValue' --output text)
         c=$(aws ssm send-command --instance-ids "$s" --document-name AWS-RunShellScript --parameters "commands=[\"echo $(base64 < "$f" | tr -d '\n') | base64 -d | bash\"]" --query Command.CommandId --output text)
-        sleep 10
+        for i in $(seq 1 40); do
+          sleep 2
+          st=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query Status --output text 2>/dev/null || echo Pending)
+          case "$st" in Pending|InProgress|Delayed) ;; *) break ;; esac
+        done
         out=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text)
         rm -f "$f"
         echo "$out"
@@ -146,7 +164,7 @@ steps:
       env:
         INSTANCE: "{{target.tenant}}"
         TESTUSER: "{{testUser}}"
-      timeoutMs: 120000
+      timeoutMs: 240000
     save: ended
 
   - do: "Lay the locked iPhone where you can see it. Do not touch it. Continue and watch it at once, because the next step places the call"
@@ -199,7 +217,7 @@ steps:
       command: |
         set -eu
         export AWS_PROFILE=sandbox AWS_REGION=us-east-1
-        [[ "$INSTANCE" =~ ^[a-z0-9-]+$ ]] || { echo "bad instance name"; exit 1; }
+        [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
         [[ "$SINCE" =~ ^[0-9TZ:-]+$ ]] || { echo "bad start time"; exit 1; }
         f=$(mktemp)
         { printf "S='%s'\n" "$SINCE"; cat <<'EOF'
@@ -209,7 +227,11 @@ steps:
         } > "$f"
         s=$(aws cloudformation describe-stacks --stack-name "qa-$INSTANCE-app" --query 'Stacks[].Outputs[?OutputKey==`ServerId`].OutputValue' --output text)
         c=$(aws ssm send-command --instance-ids "$s" --document-name AWS-RunShellScript --parameters "commands=[\"echo $(base64 < "$f" | tr -d '\n') | base64 -d | bash\"]" --query Command.CommandId --output text)
-        sleep 10
+        for i in $(seq 1 40); do
+          sleep 2
+          st=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query Status --output text 2>/dev/null || echo Pending)
+          case "$st" in Pending|InProgress|Delayed) ;; *) break ;; esac
+        done
         out=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text)
         rm -f "$f"
         echo "$out"
@@ -218,7 +240,7 @@ steps:
       env:
         INSTANCE: "{{target.tenant}}"
         SINCE: "{{secondCallStart.stdout}}"
-      timeoutMs: 120000
+      timeoutMs: 240000
     save: wake
 
   - do: "Wake the iPhone's screen without unlocking it (no passcode, and look away so that Face ID does not open it) and read the lock screen. A missing notice does not fail PHONE-414; it is evidence for PHONE-455"
@@ -237,6 +259,11 @@ steps:
     by: person
     why: "the screen is on the real phone"
     expect: "Is it true that no Curve Mobile notice names a caller, number, line or practice? Answer yes when there is no notice"
+
+  - do: "Check the VPN in the iPhone's VPN app and in Notification Centre. A VPN that dropped makes both calls worthless, so press No then and run the file again"
+    by: person
+    why: "the VPN state is on the real iPhone"
+    expect: "Is the VPN still connected, with no notice that it was interrupted?"
 
   - do: "Open Curve Mobile, sign in again and choose your own phone line, so the iPhone is ready for the next test"
     by: person

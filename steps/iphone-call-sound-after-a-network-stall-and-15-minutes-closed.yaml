@@ -154,6 +154,10 @@ steps:
     by: script
     snippet: suntory.hangUp
 
+  - do: "Give the seat back before the long wait"
+    by: script
+    snippet: suntory.leaveSeat
+
   - do: "Close Curve Mobile: swipe it away in the app switcher. Read the clock and type the time"
     by: person
     why: "the screen is on the real phone"
@@ -164,6 +168,18 @@ steps:
     by: person
     why: "the wait happens on the phone"
     expect: "Have at least 15 minutes passed with Curve Mobile closed the whole time?"
+
+  - do: "Open a fresh Suntory page, because a page that waited 15 minutes may no longer place calls"
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: "Take the seat \"{{seat}}\" again and wait until the phone panel reads Ready"
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seat}}"
 
   - do: "Third call: call extension {{phoneExtension}} from Suntory"
     by: script

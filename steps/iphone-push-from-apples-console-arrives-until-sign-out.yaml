@@ -1,0 +1,46 @@
+name: "A push from Apple's console reaches Curve Mobile on a real iPhone while signed in, and Apple discards it after sign-out"
+tags: [phone, mobile, sign-in, real-phone, ios]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-328, 328-19, 328-20]
+steps:
+  - do: "Optional file: run it only after iphone-regular-push-registration found an apns row, and only with an Apple Developer account on Curve's team. Open Apple's Push Notifications Console in your own browser, pick Curve's team and the app com.curvedental.mobile.qa"
+    by: person
+    why: "Apple's console is a signed-in page of Curve's developer team"
+    expect: "Does the console show the app com.curvedental.mobile.qa under Curve's team?"
+
+  - do: "Connect the VPN on the iPhone"
+    by: person
+    why: "the VPN is switched on the real iPhone"
+    expect: "Does the iPhone show the VPN as connected?"
+
+  - do: "Open Curve Mobile QA, sign in with your test user (user A) if the sign-in screen shows, using {{target.tenant}}us0 as the Practice ID, and choose user A's own line. Wait a minute"
+    by: person
+    why: "sign-in by hand on a real iPhone"
+    expect: "Is user A signed in with user A's own line chosen?"
+
+  - do: "Create a notification with environment Production, push type alert and priority 10. Copy the token of user A's newest apns row from Hero's table mobile_push_devices straight into the console's device token field, and put it nowhere else. Keep this browser tab open for the last check"
+    by: person
+    why: "the push token is a secret and goes from Hero's table to Apple's console by hand"
+    expect: "Is the notification filled in and ready to send?"
+
+  - do: "Go to the iPhone's home screen without swiping Curve Mobile away"
+    by: person
+    why: "done on the real iPhone"
+    expect: "Is the iPhone on its home screen?"
+
+  - do: "Send the notification from the console and read its delivery log, which may take a minute. A banner shows only when notifications are allowed for Curve Mobile"
+    by: person
+    why: "Apple's console is a signed-in page of Curve's developer team"
+    expect: "Does the delivery log show the push delivered to the device?"
+
+  - do: "Open Curve Mobile and sign out"
+    by: person
+    why: "sign-out by hand on a real iPhone"
+    expect: "Does the app show the sign-in screen?"
+
+  - do: "In the same console tab, send the same notification to the same device token again and read the delivery log"
+    by: person
+    why: "Apple's console is a signed-in page of Curve's developer team"
+    expect: "Does the delivery log show the push discarded, with no delivery?"

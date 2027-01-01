@@ -86,6 +86,11 @@ steps:
     why: "needs hands on a real phone"
     expect: "Is Prevent Lock to End Call on?"
 
+  - do: "Before the Curve call: Check that the VPN on the iPhone is connected, and connect it if it is not."
+    by: person
+    why: "without the VPN the iPhone cannot reach the QA instance"
+    expect: "Does the iPhone show the VPN as connected?"
+
   - do: "In Curve Mobile dial {{suntoryExtension}} and press Call"
     by: person
     why: "needs hands on a real phone"

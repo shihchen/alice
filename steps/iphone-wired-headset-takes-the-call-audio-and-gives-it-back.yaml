@@ -69,6 +69,11 @@ steps:
     why: "only the tester can set the computer's sound"
     expect: "Will you be able to tell the iPhone's sound apart from the computer's sound?"
 
+  - do: "Before the call: Check that the VPN on the iPhone is connected, and connect it if it is not."
+    by: person
+    why: "without the VPN the iPhone cannot reach the QA instance"
+    expect: "Does the iPhone show the VPN as connected?"
+
   - do: "Call the iPhone from Suntory"
     by: script
     snippet: suntory.call
