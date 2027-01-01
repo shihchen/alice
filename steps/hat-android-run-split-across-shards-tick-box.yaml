@@ -1,0 +1,111 @@
+name: The tick box on HAT's Run Android tests form starts an Android-only run in shards that HAT shows as one result
+tags: [phone, mobile, android]
+needs:
+  browser: 1
+covers: [day-ff4bec40]
+steps:
+  - do: >-
+      Before you start, open Jenkins and check three things. No phone-sharded build is running, fewer than
+      three phone builds are running, and the nightly run of 07:00 UTC is neither running nor due in the
+      next three hours. The run holds Jenkins agents for about three hours, and four phone builds at once fail.
+    by: person
+    why: only the tester can judge what else is running and planned
+    expect: Are all three things true?
+
+  - do: Open the Jenkins job phone-sharded
+    by: script
+    snippet: web.open
+    with:
+      url: "https://jenkins.curve.ninja/job/workflow/job/qa/job/sharded/job/phone-sharded/"
+
+  - do: Sign in to Jenkins if it asks, then type the number of the newest phone-sharded build
+    by: person
+    why: the tester signs in as a person
+    ask: Newest phone-sharded build number before the run
+    save: buildBefore
+
+  - do: Open HAT's Run Android tests form
+    by: script
+    snippet: web.open
+    with:
+      url: "https://hat.qa.curve.ninja/Docker/RunAndroidTests"
+
+  - do: Sign in to HAT if it asks, and stay on the Run Android tests form
+    by: person
+    why: the tester signs in as a person
+    expect: Does the page show the title "Run Android tests"?
+
+  - do: Leave the box "What are you testing?" empty. If the box already holds text, clear it.
+    by: person
+    why: a card or branch in the box changes what the run tests
+    expect: Is the box "What are you testing?" empty?
+
+  - do: Open "Rarely changed" and untick "Post results to the Jira card, when there is one"
+    by: person
+    why: no snippet covers this form, and the run must post nothing to Jira
+    expect: Is the box "Post results to the Jira card, when there is one" unticked?
+
+  - do: Tick "Run every Android test, split across shards"
+    by: explorer
+    then: [person]
+    expect: Does the main button now read "Run every Android test"?
+
+  - do: Press "Run every Android test" once. If the button reads "Run anyway", stop and report the warning on the page.
+    by: person
+    why: the press starts a three-hour run, and a warning needs the tester's judgement
+    expect: Did HAT open its Phone sharded builds page with no error message?
+
+  - do: Open the Jenkins job phone-sharded again
+    by: script
+    snippet: web.open
+    with:
+      url: "https://jenkins.curve.ninja/job/workflow/job/qa/job/sharded/job/phone-sharded/"
+
+  - do: >-
+      Find the build newer than number {{buildBefore}} that your press started (reload the page until it
+      shows), open it and type its number
+    by: person
+    why: the tester has to tell their own build from one that somebody else started
+    ask: Number of the new phone-sharded build
+    save: newBuild
+
+  - do: Read the description of phone-sharded build {{newBuild}}
+    by: person
+    why: no snippet reads Jenkins
+    expect: Does the description hold the words "android regression"?
+
+  - do: >-
+      Wait until phone-sharded build {{newBuild}} ends, about three hours. A red or yellow result from
+      failed tests does not fail this check.
+    by: person
+    why: the run takes about three hours
+    expect: Has the build ended without being aborted?
+
+  - do: >-
+      Open the Console Output of phone-sharded build {{newBuild}} (the full log) and search for every
+      "Starting building:" line
+    by: person
+    why: no snippet reads a Jenkins log
+    expect: >-
+      Is there at least one such line, and does every such line name on-demand-regression-mobile-android,
+      with no browser phone job and no iOS job?
+
+  - do: Open HAT's Experiment page
+    by: script
+    snippet: web.open
+    with:
+      url: "https://hat.qa.curve.ninja/Home/Experiment"
+
+  - do: On the "Individual" tab, under "Last runs", press the "Android" row
+    by: explorer
+    then: [person]
+    expect: Does the Android row's result show phone-sharded build number {{newBuild}}?
+
+  - do: >-
+      Read "Builds in this run" in the Android result, and compare its Android builds with the
+      "Starting building:" lines of the Jenkins log
+    by: person
+    why: the tester compares two pages
+    expect: >-
+      Does "Builds in this run" list every Android build that phone-sharded build {{newBuild}} started,
+      under one combined result?
