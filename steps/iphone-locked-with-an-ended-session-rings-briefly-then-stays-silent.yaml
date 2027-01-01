@@ -21,10 +21,10 @@ steps:
     ask: "Extension of the line chosen on the phone"
     save: phoneExtension
 
-  - do: "Type the username of the user signed in on the iPhone, as Balvenie's Users table holds it: the sign-in name with its dots left out"
+  - do: "Type the username of the user signed in on the iPhone, as Balvenie's Users table holds it: the sign-in name in lower case, letters and digits only, so Jane.Doe_1 becomes janedoe1"
     by: person
     why: "only the tester knows which user the iPhone holds"
-    ask: "Username of the iPhone's user, without dots"
+    ask: "Username of the iPhone's user, lower-case letters and digits only"
     save: testUser
 
   - do: "Open Hero on {{target.tenant}} in the browser window"
@@ -98,7 +98,7 @@ steps:
         set -eu
         export AWS_PROFILE=sandbox AWS_REGION=us-east-1
         [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
-        [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
+        [[ "$TESTUSER" =~ ^[a-z0-9]+$ ]] || { echo "the username must hold lower-case letters and digits only"; exit 1; }
         f=$(mktemp)
         { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
         docker exec curvectl-default-sso-db psql -U postgres -d sso -At -c "SELECT 'mobile_sessions=' || count(g.*) FROM \"Users\" u LEFT JOIN \"PersistedGrants\" g ON g.\"SubjectId\" = 'cdnewco:directory::' || u.\"Id\"::text AND g.\"ClientId\" = 'curve_mobile' WHERE u.\"Username\" = '$U'" </dev/null
@@ -135,7 +135,7 @@ steps:
         set -eu
         export AWS_PROFILE=sandbox AWS_REGION=us-east-1
         [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
-        [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
+        [[ "$TESTUSER" =~ ^[a-z0-9]+$ ]] || { echo "the username must hold lower-case letters and digits only"; exit 1; }
         f=$(mktemp)
         { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
         set -e
@@ -249,7 +249,7 @@ steps:
     ask: "What does the lock screen show? For example: Curve Mobile with the text hidden, the full text, or no notice"
     save: lockScreenNotice
 
-  - do: "Type the passcode and open Notification Centre. Look for \"You missed a call\" / \"Sign in to Curve Mobile to receive calls.\" from Curve Mobile. Record what you see. A missing notice does not fail PHONE-414; it is evidence for PHONE-455"
+  - do: "Type the passcode and open Notification Centre. Look for \"You missed a call\" / \"Sign in to Curve Dental to receive calls.\" from Curve Mobile. Record what you see. A missing notice does not fail PHONE-414; it is evidence for PHONE-455"
     by: person
     why: "a person types the passcode and reads Notification Centre"
     ask: "Type the notice's title and text as shown, and how many there are, or type: no notice"

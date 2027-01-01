@@ -58,7 +58,8 @@ steps:
         [[ "$EMAIL" =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ ]] || { echo "bad email address"; exit 1; }
         f=$(mktemp)
         { printf "P='%s'\nE='%s'\n" "${INSTANCE}us0" "$EMAIL"; cat <<'EOF'
-        docker exec curvectl-default-hero-db psql -U postgres -d hero -At -c "SELECT 'kind=' || d.kind::text || ' app_id=' || coalesce(d.app_id, 'NULL') || ' dialstack_user_id=' || coalesce(d.dialstack_user_id::text, 'NULL') || ' same_user=' || (d.user_id = u.id)::text || ' created_at=' || d.created_at::text || ' installation_id=' || d.installation_id::text FROM \"$P\".mobile_push_devices d JOIN \"$P\".users u ON u.id = d.user_id WHERE lower(u.email) = lower('$E') ORDER BY d.created_at" </dev/null && echo "end of rows, server time $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        docker exec curvectl-default-hero-db psql -U postgres -d hero -At -c "SELECT 'users=' || count(*) FROM \"$P\".users WHERE lower(email) = lower('$E')" </dev/null &&
+        docker exec curvectl-default-hero-db psql -U postgres -d hero -At -c "SELECT 'kind=' || d.kind::text || ' app_id=' || coalesce(d.app_id, 'NULL') || ' dialstack_user_id=' || coalesce(d.dialstack_user_id::text, 'NULL') || ' created_at=' || d.created_at::text || ' installation_id=' || d.installation_id::text FROM \"$P\".mobile_push_devices d JOIN \"$P\".users u ON u.id = d.user_id WHERE lower(u.email) = lower('$E') ORDER BY d.created_at" </dev/null && echo "end of rows, server time $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         EOF
         } > "$f"
         s=$(aws cloudformation describe-stacks --stack-name "qa-$INSTANCE-app" --query 'Stacks[].Outputs[?OutputKey==`ServerId`].OutputValue' --output text)
@@ -73,16 +74,17 @@ steps:
         echo "$out"
         echo "$out" | grep -q '^Success'
         echo "$out" | grep -q 'end of rows'
+        echo "$out" | grep -qE 'users=1$' || { echo "Hero must hold exactly one user with that email address; check the address"; exit 1; }
       env:
         INSTANCE: "{{target.tenant}}"
         EMAIL: "{{userEmail}}"
       timeoutMs: 240000
     save: rowsAfterSignIn
 
-  - do: "Hero holds these rows for user A (times in UTC): {{rowsAfterSignIn.stdout}}. Look for kind=apns with app_id=com.curvedental.mobile.qa, created just after {{signInTime}}. If the row is missing, write that fact on the PHONE-328 card; a missing row does not fail the card, because Apple's production service then also waits for the notification permission"
+  - do: "Hero holds these rows for user A (created_at is in the practice's time zone, so its hour can differ from the iPhone's clock while the minutes match): {{rowsAfterSignIn.stdout}}. Look for kind=apns with app_id=com.curvedental.mobile.qa, created just after {{signInTime}}. If the row is missing, write that fact on the PHONE-328 card; a missing row does not fail the card, because Apple's production service then also waits for the notification permission"
     by: person
     why: "a missing row is a fact to record and not a failure"
-    expect: "Does the apns row read dialstack_user_id=NULL and same_user=true, or is the row missing and recorded on the card?"
+    expect: "Does the apns row read dialstack_user_id=NULL, or is the row missing and recorded on the card?"
 
   - do: "Type the installation_id of the new apns row, or none if the row is missing"
     by: person
@@ -106,7 +108,8 @@ steps:
         [[ "$EMAIL" =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ ]] || { echo "bad email address"; exit 1; }
         f=$(mktemp)
         { printf "P='%s'\nE='%s'\n" "${INSTANCE}us0" "$EMAIL"; cat <<'EOF'
-        docker exec curvectl-default-hero-db psql -U postgres -d hero -At -c "SELECT 'kind=' || d.kind::text || ' app_id=' || coalesce(d.app_id, 'NULL') || ' dialstack_user_id=' || coalesce(d.dialstack_user_id::text, 'NULL') || ' same_user=' || (d.user_id = u.id)::text || ' created_at=' || d.created_at::text || ' installation_id=' || d.installation_id::text FROM \"$P\".mobile_push_devices d JOIN \"$P\".users u ON u.id = d.user_id WHERE lower(u.email) = lower('$E') ORDER BY d.created_at" </dev/null && echo "end of rows, server time $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        docker exec curvectl-default-hero-db psql -U postgres -d hero -At -c "SELECT 'users=' || count(*) FROM \"$P\".users WHERE lower(email) = lower('$E')" </dev/null &&
+        docker exec curvectl-default-hero-db psql -U postgres -d hero -At -c "SELECT 'kind=' || d.kind::text || ' app_id=' || coalesce(d.app_id, 'NULL') || ' dialstack_user_id=' || coalesce(d.dialstack_user_id::text, 'NULL') || ' created_at=' || d.created_at::text || ' installation_id=' || d.installation_id::text FROM \"$P\".mobile_push_devices d JOIN \"$P\".users u ON u.id = d.user_id WHERE lower(u.email) = lower('$E') ORDER BY d.created_at" </dev/null && echo "end of rows, server time $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         EOF
         } > "$f"
         s=$(aws cloudformation describe-stacks --stack-name "qa-$INSTANCE-app" --query 'Stacks[].Outputs[?OutputKey==`ServerId`].OutputValue' --output text)
@@ -121,6 +124,7 @@ steps:
         echo "$out"
         echo "$out" | grep -q '^Success'
         echo "$out" | grep -q 'end of rows'
+        echo "$out" | grep -qE 'users=1$' || { echo "Hero must hold exactly one user with that email address; check the address"; exit 1; }
       env:
         INSTANCE: "{{target.tenant}}"
         EMAIL: "{{userEmail}}"

@@ -21,10 +21,10 @@ steps:
     ask: "Extension of the line chosen on the phone"
     save: phoneExtension
 
-  - do: "Type the username of the user signed in on the iPhone, as Balvenie's Users table holds it: the sign-in name with its dots left out"
+  - do: "Type the username of the user signed in on the iPhone, as Balvenie's Users table holds it: the sign-in name in lower case, letters and digits only, so Jane.Doe_1 becomes janedoe1"
     by: person
     why: "only the tester knows which user the iPhone holds"
-    ask: "Username of the iPhone's user, without dots"
+    ask: "Username of the iPhone's user, lower-case letters and digits only"
     save: testUser
 
   - do: "Open Hero on {{target.tenant}} in the browser window"
@@ -89,7 +89,7 @@ steps:
         set -eu
         export AWS_PROFILE=sandbox AWS_REGION=us-east-1
         [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
-        [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
+        [[ "$TESTUSER" =~ ^[a-z0-9]+$ ]] || { echo "the username must hold lower-case letters and digits only"; exit 1; }
         f=$(mktemp)
         { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
         docker exec curvectl-default-sso-db psql -U postgres -d sso -At -c "SELECT 'mobile_sessions=' || count(g.*) FROM \"Users\" u LEFT JOIN \"PersistedGrants\" g ON g.\"SubjectId\" = 'cdnewco:directory::' || u.\"Id\"::text AND g.\"ClientId\" = 'curve_mobile' WHERE u.\"Username\" = '$U'" </dev/null
@@ -126,7 +126,7 @@ steps:
         set -eu
         export AWS_PROFILE=sandbox AWS_REGION=us-east-1
         [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
-        [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
+        [[ "$TESTUSER" =~ ^[a-z0-9]+$ ]] || { echo "the username must hold lower-case letters and digits only"; exit 1; }
         f=$(mktemp)
         { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
         set -e
@@ -224,7 +224,7 @@ steps:
     why: "the screen is on the real phone"
     expect: "Is the VPN still connected, with no notice that the VPN connection was interrupted?"
 
-  - do: "Open Notification Centre, take a screenshot and keep it. Look for the Curve Mobile notice with the title You missed a call and the text Sign in to Curve Mobile to receive calls"
+  - do: "Open Notification Centre, take a screenshot and keep it. Look for the Curve Mobile notice with the title You missed a call and the text Sign in to Curve Dental to receive calls"
     by: person
     why: "a person reads Notification Centre on the real phone"
     expect: "Does Notification Centre show the Curve Mobile notice You missed a call?"

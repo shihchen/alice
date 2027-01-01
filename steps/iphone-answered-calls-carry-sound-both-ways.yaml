@@ -167,10 +167,10 @@ steps:
     why: "alice's browser sends a test tone, and a person's voice needs your own browser"
     expect: "Did the call end on the iPhone and in Suntory?"
 
-  - do: "Type the username of the user signed in on the iPhone, as Balvenie's Users table holds it: the sign-in name with its dots left out"
+  - do: "Type the username of the user signed in on the iPhone, as Balvenie's Users table holds it: the sign-in name in lower case, letters and digits only, so Jane.Doe_1 becomes janedoe1"
     by: person
     why: "only the tester knows which user the iPhone holds"
-    ask: "Username of the iPhone's user, without dots"
+    ask: "Username of the iPhone's user, lower-case letters and digits only"
     save: testUser
 
   - do: "Swipe Curve Mobile away in the app switcher"
@@ -186,7 +186,7 @@ steps:
         set -eu
         export AWS_PROFILE=sandbox AWS_REGION=us-east-1
         [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
-        [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
+        [[ "$TESTUSER" =~ ^[a-z0-9]+$ ]] || { echo "the username must hold lower-case letters and digits only"; exit 1; }
         f=$(mktemp)
         { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
         docker exec curvectl-default-sso-db psql -U postgres -d sso -At -c "SELECT 'mobile_sessions=' || count(g.*) FROM \"Users\" u LEFT JOIN \"PersistedGrants\" g ON g.\"SubjectId\" = 'cdnewco:directory::' || u.\"Id\"::text AND g.\"ClientId\" = 'curve_mobile' WHERE u.\"Username\" = '$U'" </dev/null
@@ -223,7 +223,7 @@ steps:
         set -eu
         export AWS_PROFILE=sandbox AWS_REGION=us-east-1
         [[ "$INSTANCE" =~ ^shihchen[0-9]+$ ]] || { echo "these steps run only on the shihchen sandbox instances"; exit 1; }
-        [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
+        [[ "$TESTUSER" =~ ^[a-z0-9]+$ ]] || { echo "the username must hold lower-case letters and digits only"; exit 1; }
         f=$(mktemp)
         { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
         set -e
@@ -258,7 +258,7 @@ steps:
   - do: "Open Curve Mobile"
     by: person
     why: "done by hand on a real iPhone"
-    expect: "Does the app show the sign-in screen with \"You were signed out. Sign in again to keep using Curve Mobile.\"?"
+    expect: "Does the app show the sign-in screen with \"You were signed out. Sign in again to keep using Curve Dental.\"?"
 
   - do: "On the sign-in screen, sign in with your test user, using {{target.tenant}}us0 as the Practice ID, and choose that user's own line (the app can start on None). Wait a minute, so that the line can register for calls"
     by: person
