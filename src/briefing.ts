@@ -38,9 +38,12 @@ export function briefing(file: StepFile, log: LogEntry[]): string {
   const outcomes = file.steps.map((_, i) => (last.get(i + 1)?.outcome as string | undefined) ?? 'none');
   const passed = outcomes.filter((o) => o === 'pass').length;
   const failedAt = outcomes.findIndex((o) => o === 'fail') + 1;
+  const from = typeof start?.from === 'number' ? start.from : 1;
+  const open = outcomes.flatMap((o, i) => (o === 'skip' ? [`step ${i + 1} skipped`] : o === 'not-sure' ? [`step ${i + 1} not sure`] : []));
   const result = !start ? 'NOT RUN'
     : failedAt > 0 ? `FAIL at step ${failedAt}`
-    : passed === file.steps.length ? 'PASS'
+    : open.length > 0 ? `NOT PASSED: ${open.join(', ')}`
+    : outcomes.slice(from - 1).every((o) => o === 'pass') ? (from > 1 ? `PASS from step ${from}, resumed after an earlier run` : 'PASS')
     : 'NOT FINISHED';
 
   const lines = [`Test briefing${file.covers.length > 0 ? ` for ${file.covers.join(', ')}` : ''}`];
@@ -52,7 +55,7 @@ export function briefing(file: StepFile, log: LogEntry[]): string {
 
   file.steps.forEach((step, i) => {
     const entry = last.get(i + 1);
-    const word = entry ? WORD[entry.outcome as string] ?? String(entry.outcome) : 'NOT RUN';
+    const word = entry ? WORD[entry.outcome as string] ?? String(entry.outcome) : i + 1 < from ? 'EARLIER RUN' : 'NOT RUN';
     lines.push(`${i + 1}. ${word}: ${clean(String(entry?.do ?? step.do))}`);
     const expected = typeof step.expect === 'string' ? step.expect : checks(step);
     if (step.by === 'person' && typeof step.expect === 'string') {

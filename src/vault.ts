@@ -15,6 +15,8 @@ export const sessions = new Map<string, TokenSession>();
 export interface ClientToken {
   token: string;
   type: string;
+  // The server that gave the token; alice sends the token to no other.
+  origin: string;
 }
 
 export const clientTokens = new Map<string, ClientToken>();

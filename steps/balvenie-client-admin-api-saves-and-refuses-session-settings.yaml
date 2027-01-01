@@ -2,7 +2,7 @@ name: "Balvenie's client admin API saves the seven session and DPoP settings and
 tags: [balvenie, api, security, sign-in, sandbox-only]
 needs:
   browser: 1
-covers: [PLAT-630, 630-01, 630-02, 630-03, 630-05, 630-06, 630-07, 630-08, 630-09, 630-10, 630-11]
+covers: [PLAT-630, 630-01, 630-02, 630-03, 630-05, 630-06, 630-07, 630-08, 630-09, 630-10]
 steps:
   - do: "Make a name for this run's throwaway clients"
     by: script
@@ -95,6 +95,16 @@ steps:
       status: 200
       json: {"coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iat", "dPoPClockSkew": 30}
 
+  - do: "AC 1: a GET returns the mode iat"
+    by: script
+    api: http.request
+    with:
+      url: "{{target.ssoUrl}}/api/client/{{id}}-a"
+      auth: "client admin"
+    expect:
+      status: 200
+      json: {"coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iat", "dPoPClockSkew": 30}
+
   - do: "AC 1: the validation mode nonce is saved"
     by: script
     api: http.request
@@ -107,6 +117,16 @@ steps:
       status: 200
       json: {"coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "nonce", "dPoPClockSkew": 30}
 
+  - do: "AC 1: a GET returns the mode nonce"
+    by: script
+    api: http.request
+    with:
+      url: "{{target.ssoUrl}}/api/client/{{id}}-a"
+      auth: "client admin"
+    expect:
+      status: 200
+      json: {"coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "nonce", "dPoPClockSkew": 30}
+
   - do: "AC 1: the expiration absolute is saved"
     by: script
     api: http.request
@@ -115,6 +135,16 @@ steps:
       method: "put"
       auth: "client admin"
       body: {"clientId": "{{id}}-a", "name": "PLAT-630 A", "enabled": true, "requireClientSecret": false, "allowOfflineAccess": true, "allowRefreshTokenReuse": true, "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "absolute", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
+    expect:
+      status: 200
+      json: {"coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "absolute", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
+
+  - do: "AC 1: a GET returns the expiration absolute"
+    by: script
+    api: http.request
+    with:
+      url: "{{target.ssoUrl}}/api/client/{{id}}-a"
+      auth: "client admin"
     expect:
       status: 200
       json: {"coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "absolute", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
@@ -187,6 +217,17 @@ steps:
       status: 200
       json: {"name": "PLAT-630 A", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
 
+  - do: "Read the first client before the refusals, to compare its updated time afterwards"
+    by: script
+    api: http.request
+    with:
+      url: "{{target.ssoUrl}}/api/client/{{id}}-a"
+      auth: "client admin"
+    expect:
+      status: 200
+      json: {"name": "PLAT-630 A"}
+    save: beforeA
+
   - do: "AC 4: a sliding lifetime one second longer than the absolute lifetime answers 400 with the rule's text"
     by: script
     api: http.request
@@ -199,7 +240,7 @@ steps:
       status: 400
       json: {"detail": "slidingRefreshTokenLifetime cannot be longer than absoluteRefreshTokenLifetime."}
 
-  - do: "AC 4: the refused PUT saved nothing"
+  - do: "AC 4: the refused PUT saved nothing, and the updated time is the same"
     by: script
     api: http.request
     with:
@@ -207,7 +248,7 @@ steps:
       auth: "client admin"
     expect:
       status: 200
-      json: {"name": "PLAT-630 A", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
+      json: {"name": "PLAT-630 A", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30, "updated": "{{beforeA.body.updated}}"}
 
   - do: "AC 7: an absolute lifetime sent alone, shorter than the stored sliding lifetime, answers 400"
     by: script
@@ -221,7 +262,7 @@ steps:
       status: 400
       json: {"detail": "slidingRefreshTokenLifetime cannot be longer than absoluteRefreshTokenLifetime."}
 
-  - do: "AC 7: the refused PUT saved nothing"
+  - do: "AC 7: the refused PUT saved nothing, and the updated time is the same"
     by: script
     api: http.request
     with:
@@ -229,7 +270,7 @@ steps:
       auth: "client admin"
     expect:
       status: 200
-      json: {"name": "PLAT-630 A", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
+      json: {"name": "PLAT-630 A", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30, "updated": "{{beforeA.body.updated}}"}
 
   - do: "AC 4: equal sliding and absolute lifetimes answer 200"
     by: script
@@ -255,6 +296,17 @@ steps:
       status: 200
       json: {"coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
 
+  - do: "Read the second client before the refusals"
+    by: script
+    api: http.request
+    with:
+      url: "{{target.ssoUrl}}/api/client/{{id}}-b"
+      auth: "client admin"
+    expect:
+      status: 200
+      json: {"name": "PLAT-630 B"}
+    save: beforeB
+
   - do: "AC 5: requiring DPoP with no validation mode answers 400 with the rule's text"
     by: script
     api: http.request
@@ -266,6 +318,16 @@ steps:
     expect:
       status: 400
       json: {"detail": "requireDPoP needs a dPoPValidationMode."}
+
+  - do: "AC 5: the refused PUT saved nothing"
+    by: script
+    api: http.request
+    with:
+      url: "{{target.ssoUrl}}/api/client/{{id}}-b"
+      auth: "client admin"
+    expect:
+      status: 200
+      json: {"name": "PLAT-630 B", "requireDPoP": false, "updated": "{{beforeB.body.updated}}"}
 
   - do: "AC 5: requiring DPoP with the validation mode null answers 400"
     by: script
@@ -279,7 +341,7 @@ steps:
       status: 400
       json: {"detail": "requireDPoP needs a dPoPValidationMode."}
 
-  - do: "AC 5: the two refused PUTs saved nothing"
+  - do: "AC 5: the second refused PUT saved nothing"
     by: script
     api: http.request
     with:
@@ -287,7 +349,7 @@ steps:
       auth: "client admin"
     expect:
       status: 200
-      json: {"name": "PLAT-630 B", "requireDPoP": false}
+      json: {"name": "PLAT-630 B", "requireDPoP": false, "updated": "{{beforeB.body.updated}}"}
 
   - do: "AC 5: requiring DPoP with a validation mode answers 200"
     by: script
@@ -367,6 +429,27 @@ steps:
       status: 200
       json: {"coordinateLifetimeWithUserSession": null}
 
+  - do: "AC 6: a GET of that client reads session coordination null"
+    by: script
+    api: http.request
+    with:
+      url: "{{target.ssoUrl}}/api/client/{{id}}-d"
+      auth: "client admin"
+    expect:
+      status: 200
+      json: {"coordinateLifetimeWithUserSession": null}
+
+  - do: "Read the first client before the next refusals"
+    by: script
+    api: http.request
+    with:
+      url: "{{target.ssoUrl}}/api/client/{{id}}-a"
+      auth: "client admin"
+    expect:
+      status: 200
+      json: {"name": "PLAT-630 A"}
+    save: beforeA2
+
   - do: "AC 7: turning DPoP off later on the first client answers 400, because its refresh token is reusable"
     by: script
     api: http.request
@@ -378,6 +461,16 @@ steps:
     expect:
       status: 400
       json: {"detail": "A client without a secret must set requireDPoP to allow refresh token reuse."}
+
+  - do: "AC 7: the refused PUT saved nothing"
+    by: script
+    api: http.request
+    with:
+      url: "{{target.ssoUrl}}/api/client/{{id}}-a"
+      auth: "client admin"
+    expect:
+      status: 200
+      json: {"name": "PLAT-630 A", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30, "updated": "{{beforeA2.body.updated}}"}
 
   - do: "AC 7: turning DPoP off and reuse off answers 400, because the stored session coordination is off"
     by: script
@@ -391,7 +484,7 @@ steps:
       status: 400
       json: {"detail": "A client without a secret must set requireDPoP to turn off coordinateLifetimeWithUserSession."}
 
-  - do: "AC 7: the first client still requires DPoP and kept its name"
+  - do: "AC 7: the first client still requires DPoP and kept its name and its updated time"
     by: script
     api: http.request
     with:
@@ -399,7 +492,7 @@ steps:
       auth: "client admin"
     expect:
       status: 200
-      json: {"name": "PLAT-630 A", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30}
+      json: {"name": "PLAT-630 A", "coordinateLifetimeWithUserSession": false, "refreshTokenExpiration": "sliding", "slidingRefreshTokenLifetime": 1209600, "absoluteRefreshTokenLifetime": 7776000, "requireDPoP": true, "dPoPValidationMode": "iatAndNonce", "dPoPClockSkew": 30, "updated": "{{beforeA2.body.updated}}"}
 
   - do: "AC 7: a client without a secret and without offline access answers 200"
     by: script

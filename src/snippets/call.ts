@@ -52,6 +52,9 @@ export function guard(ctx: SnippetContext, args: Record<string, unknown>, sent: 
   }
 }
 
+export const withoutAuthorization = (headers: Record<string, string> = {}): Record<string, string> =>
+  Object.fromEntries(Object.entries(headers).filter(([k]) => k.toLowerCase() !== 'authorization'));
+
 export async function send(ctx: SnippetContext, sent: Sent): Promise<Reply> {
   const method = sent.method ?? 'GET';
   const window = /^window\s+(\S+)$/.exec(sent.auth ?? '')?.[1];
@@ -59,8 +62,9 @@ export async function send(ctx: SnippetContext, sent: Sent): Promise<Reply> {
   if (sent.auth && !window && !client) throw new Error(`"auth" must read "window <name>" or "client <name>", such as "window main"; the step says "${sent.auth}"`);
   if (client) {
     const kept = clientTokens.get(client);
-    if (!kept) throw new Error(`no token is kept under "${client}"; run an oauth.clientToken step first`);
-    sent = { ...sent, headers: { ...sent.headers, authorization: `Bearer ${kept.token}` } };
+    if (!kept) throw new Error(`no token is kept under "${client}"; run an oauth.clientToken step first (a resumed run starts at that step)`);
+    if (new URL(sent.url).origin !== kept.origin) throw new Error(`the token under "${client}" came from ${kept.origin}; alice sends the token to no other server`);
+    sent = { ...sent, headers: { ...withoutAuthorization(sent.headers), authorization: `Bearer ${kept.token}` } };
   }
   let status: number;
   let headers: Record<string, string>;

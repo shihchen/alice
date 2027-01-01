@@ -16,7 +16,8 @@ steps:
     snippet: dpop.readToken
     with:
       bound: true
-    save: token
+      lifetime: 900
+    save: binding
 
   - do: Renew the sign-in with the right key and get a new access token
     by: script

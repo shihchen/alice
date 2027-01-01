@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { redactBody } from '../redact.js';
 import { clientTokens, keys, sessions } from '../vault.js';
-import { evidenceOf, failedChecks, guard, requestOf, send } from './call.js';
+import { evidenceOf, failedChecks, guard, requestOf, send, withoutAuthorization } from './call.js';
 import { snippet, text } from './registry.js';
 import { securityCheck } from './security.js';
 
@@ -42,10 +42,11 @@ snippet(
     const secret = fromAws ? await awsSecret(fromAws) : text(args, 'secret');
     const form: Record<string, string> = { grant_type: 'client_credentials', client_id: clientId, client_secret: secret };
     if (typeof args.scope === 'string' && args.scope !== '') form.scope = args.scope;
-    const res = await fetch(tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() }).catch((e: Error & { cause?: { code?: string } }) => {
+    const res = await fetch(tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString(), redirect: 'manual' }).catch((e: Error & { cause?: { code?: string } }) => {
       throw new Error(`POST ${tokenUrl} got no answer: ${e.cause?.code ?? e.message}`);
     });
-    const raw = await res.text();
+    // A server can repeat what it was sent, so the secret is cut out of every text that alice keeps.
+    const raw = (await res.text()).split(secret).join('[hidden]');
     let json: Record<string, any> = {};
     try {
       json = JSON.parse(raw);
@@ -56,7 +57,7 @@ snippet(
     if (res.status !== 200 || typeof json.access_token !== 'string') {
       throw Object.assign(new Error(`the token request for ${clientId} answered ${res.status} ${json.error ?? ''}`.trim()), { evidenceText });
     }
-    clientTokens.set(name, { token: json.access_token, type: String(json.token_type ?? 'Bearer') });
+    clientTokens.set(name, { token: json.access_token, type: String(json.token_type ?? 'Bearer'), origin: new URL(tokenUrl).origin });
     return { value: { name, tokenType: json.token_type, expiresIn: json.expires_in, scope: json.scope }, evidenceText };
   },
 );
@@ -70,11 +71,12 @@ securityCheck(
     const name = /^client\s+(\S+)$/.exec(sent.auth ?? '')?.[1];
     if (!name) throw new Error('the step needs auth: "client <name>" under "with", the kept token that alice changes');
     const kept = clientTokens.get(name);
-    if (!kept) throw new Error(`no token is kept under "${name}"; run an oauth.clientToken step first`);
+    if (!kept) throw new Error(`no token is kept under "${name}"; run an oauth.clientToken step first (a resumed run starts at that step)`);
+    if (new URL(sent.url).origin !== kept.origin) throw new Error(`the token under "${name}" came from ${kept.origin}; alice sends the token to no other server`);
     const [head, body, signature = ''] = kept.token.split('.');
     if (!body) throw new Error('the kept token is not a signed token with three parts, so alice cannot change its signature');
     const forged = `${head}.${body}.${signature.split('').reverse().join('')}x`;
-    const reply = await send(ctx, { ...sent, auth: undefined, headers: { ...sent.headers, authorization: `Bearer ${forged}` } });
+    const reply = await send(ctx, { ...sent, auth: undefined, headers: { ...withoutAuthorization(sent.headers), authorization: `Bearer ${forged}` } });
     const expect = (args.expect as Record<string, unknown> | undefined) ?? { status: 401 };
     const evidenceText = evidenceOf(reply, 'Security check: a token whose signature is changed');
     const failed = failedChecks(reply, expect);
@@ -90,7 +92,7 @@ function thumbprint(jwk: Record<string, unknown>): string {
 
 snippet(
   'dpop.readToken',
-  'Read the kept access token of a dpop.signIn and report whether the token names the key of that sign-in. with: session (mobile), key (mine), bound (true or false; the step fails on the other). saves: bound, clientId, scope, lifetime (seconds)',
+  'Read the kept access token of a dpop.signIn and report whether the token names the key of that sign-in. with: session (mobile), key (mine), bound (true or false; the step fails on the other), lifetime (seconds; the step fails on another). saves: bound, clientId, scope, lifetime (seconds)',
   async (_ctx, args) => {
     const sessionName = typeof args.session === 'string' && args.session !== '' ? args.session : 'mobile';
     const keyName = typeof args.key === 'string' && args.key !== '' ? args.key : 'mine';
@@ -115,6 +117,9 @@ snippet(
     const evidenceText = `The access token ${named === undefined ? 'names no key (no cnf.jkt)' : bound ? `names the key "${keyName}"` : 'names another key'}.\nclient ${value.clientId}, lifetime ${value.lifetime} s`;
     if (args.bound !== undefined && String(args.bound) !== String(bound)) {
       throw Object.assign(new Error(`the access token ${bound ? 'names' : 'does not name'} the key "${keyName}"; the step expects bound ${args.bound}`), { evidenceText });
+    }
+    if (args.lifetime !== undefined && Number(args.lifetime) !== value.lifetime) {
+      throw Object.assign(new Error(`the access token lives ${value.lifetime} seconds; the step expects ${args.lifetime}`), { evidenceText });
     }
     return { value, evidenceText };
   },

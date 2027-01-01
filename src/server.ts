@@ -487,7 +487,8 @@ export function startServer(opts: ServeOptions): Promise<Server> {
     }
     if (path === '/api/briefing') {
       const { rel, path: at } = fileAt(url.searchParams.get('file'));
-      const file = loadStepFile(at);
+      // An open run keeps the steps it loaded, so its results pair with those steps even after "Add to step file".
+      const file = active?.rel === rel ? active.file : loadStepFile(at);
       const dir = (active?.rel === rel ? active.live.dir : undefined) ?? latestRunDir(runsRoot, file.slug, file.path);
       return send(res, 200, { text: briefing(file, dir ? readRun(dir) : []) });
     }
