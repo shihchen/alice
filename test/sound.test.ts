@@ -112,6 +112,7 @@ describe('sound measurement', () => {
     expect(levelsBetween(reading(row('a', 5, 10), row('b', 9, 10)), reading(row('a', 5, 15)))!.inbound).toBe(0);
     expect(levelsBetween(reading(row('a', 5, 10)), reading(row('a', 5, 15), row('b', 1, 4)))!.inbound).toBe(0.5);
     expect(levelsBetween(reading(), reading())!.inbound).toBeNull();
+    expect(levelsBetween(reading(row('a', 50, 200)), reading(row('a', 2.5, 10)))!.inbound).toBe(0.5);
   });
 
   it('reports a call that ended during the measurement', async () => {

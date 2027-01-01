@@ -231,7 +231,7 @@ snippet('suntory.openContact', 'Search for a patient in Suntory\'s side panel, a
     }
     return (await body.isVisible()) ? await shownId() : 'closed';
   }, (v) => v === id, 20_000, 500);
-  if (!got.ok) throw new Error(got.last === 'closed' ? 'the profile section did not open within 20 seconds' : `the side panel's profile never showed person ${id} within 20 seconds`);
+  if (!got.ok) throw new Error(got.last === 'closed' ? 'the profile section did not open within 20 seconds' : got.last === '' ? 'the profile shows no contact id, so alice cannot tell whose numbers it lists' : `the side panel's profile never showed person ${id} within 20 seconds`);
 });
 
 snippet('suntory.clickToCall', 'Press the call button beside a patient\'s phone number in Suntory\'s side panel, which places a call. with: field (the number\'s test id, such as cell-phone), as, timeoutMs (15000). unproven', async (ctx, args) => {

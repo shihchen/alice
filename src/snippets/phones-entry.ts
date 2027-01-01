@@ -39,15 +39,22 @@ snippet('apps.openPhones', 'Press the Phones tile in the app switcher, which ope
   await openSwitcher(page, timeout);
   await need(tileOf(page), timeout, 'the app switcher shows no Phones tile');
   // The tab can be sent on to a sign-in page, so the tile's own address is the first one that the tab asks for.
-  let first = '';
+  const asked: Request[] = [];
   const record = (r: Request) => {
-    if (first === '' && r.isNavigationRequest() && r.url().startsWith('http')) first = r.url();
+    if (r.isNavigationRequest() && r.url().startsWith('http')) asked.push(r);
+  };
+  const isOf = (tab: Page) => (r: Request) => {
+    try {
+      return r.frame() === tab.mainFrame();
+    } catch {
+      return false;
+    }
   };
   page.context().on('request', record);
   try {
     const [tab] = await Promise.all([page.context().waitForEvent('page', { timeout: 15_000 }), tileOf(page).first().click()]); // CurveAppSwitcher.cs OpenPhonesTileInNewTabAsync
     await tab.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => undefined);
-    return { value: { url: (first || tab.url()).replace(/[?#].*$/, '') } };
+    return { value: { url: (asked.find(isOf(tab))?.url() ?? tab.url()).replace(/[?#].*$/, '') } };
   } finally {
     page.context().off('request', record);
   }

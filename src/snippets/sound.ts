@@ -87,7 +87,9 @@ export function levelsBetween(before: SoundReading, after: SoundReading): SoundL
   for (const c of up(after)) {
     const old = new Map(before.connections.find((b) => b.key === c.key)?.rows.map((r) => [r.id, r]));
     for (const row of c.rows) {
-      const from = old.get(row.id) ?? { energy: 0, seconds: 0, bytes: 0 };
+      const seen = old.get(row.id);
+      // A reloaded page names its first connection and track as before, but counts from zero.
+      const from = seen && seen.seconds <= row.seconds && seen.energy <= row.energy && seen.bytes <= row.bytes ? seen : { energy: 0, seconds: 0, bytes: 0 };
       const side = row.type === 'inbound-rtp' ? 'inbound' : 'outbound';
       if (row.type !== 'media-source') levels[`${side}Bytes`] += row.bytes - from.bytes;
       const seconds = row.seconds - from.seconds;

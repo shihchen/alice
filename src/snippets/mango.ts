@@ -65,48 +65,50 @@ snippet('mango.chooseClinics', 'Choose the clinics in the call settings dialog\'
   const began = (r: Request) => ['xhr', 'fetch'].includes(r.resourceType()) && open.add(r);
   const ended = (r: Request) => open.delete(r);
   page.on('request', began).on('requestfinished', ended).on('requestfailed', ended);
-  await filter.locator('div.mat-select-trigger').click();
-  const panel = page.locator('div.mat-select-panel'); // MangoCallSettingsDialog.cs OptionPanelLocator
-  await need(panel, 5_000, 'the clinic filter did not open');
-  // Each click changes which options match, so the first match is looked up again on every pass.
-  const clickAll = async (selected: boolean) => {
-    const options = panel.locator(`mat-option[aria-selected='${selected}']`);
-    for (let i = 0; i < 30 && (await options.count()) > 0; i++) {
-      await options.first().click();
-      await sleep(250);
+  try {
+    await filter.locator('div.mat-select-trigger').click();
+    const panel = page.locator('div.mat-select-panel'); // MangoCallSettingsDialog.cs OptionPanelLocator
+    await need(panel, 5_000, 'the clinic filter did not open');
+    // Each click changes which options match, so the first match is looked up again on every pass.
+    const clickAll = async (selected: boolean) => {
+      const options = panel.locator(`mat-option[aria-selected='${selected}']`);
+      for (let i = 0; i < 30 && (await options.count()) > 0; i++) {
+        await options.first().click();
+        await sleep(250);
+      }
+    };
+    let missing = '';
+    if (clinics.length === 1 && clinics[0].toLowerCase() === 'all') await clickAll(false);
+    else {
+      const names = (await panel.locator('mat-option').allInnerTexts()).map(squeeze);
+      missing = clinics.filter((c) => !names.includes(squeeze(c))).join(', ');
+      if (missing === '') {
+        await clickAll(true);
+        for (const clinic of clinics) await panel.locator('mat-option').filter({ hasText: exactly(clinic) }).first().click();
+      } else missing = `the clinic filter offers no "${missing}"; it offers: ${names.join(', ')}`;
     }
-  };
-  let missing = '';
-  if (clinics.length === 1 && clinics[0].toLowerCase() === 'all') await clickAll(false);
-  else {
-    const names = (await panel.locator('mat-option').allInnerTexts()).map(squeeze);
-    missing = clinics.filter((c) => !names.includes(squeeze(c))).join(', ');
-    if (missing === '') {
-      await clickAll(true);
-      for (const clinic of clinics) await panel.locator('mat-option').filter({ hasText: exactly(clinic) }).first().click();
-    } else missing = `the clinic filter offers no "${missing}"; it offers: ${names.join(', ')}`;
-  }
-  await page.keyboard.press('Escape');
-  await gone(panel, 5_000);
-  // The select's own backdrop outlives the option list and swallows the next click.
-  await gone(page.locator('div.cdk-overlay-transparent-backdrop'), 5_000); // MangoCallSettingsDialog.cs SelectBackdropLocator
-  if (missing !== '') {
+    await page.keyboard.press('Escape');
+    await gone(panel, 5_000);
+    // The select's own backdrop outlives the option list and swallows the next click.
+    await gone(page.locator('div.cdk-overlay-transparent-backdrop'), 5_000); // MangoCallSettingsDialog.cs SelectBackdropLocator
+    if (missing !== '') throw new Error(missing);
+    // The table refills from the server, so the list counts once no request is open and the list stands still.
+    const read = async () => (await dialogOf(page).locator('mat-cell.cdk-column-extensionNumber').allInnerTexts()).map((t) => t.trim()).join(',');
+    let before = await read();
+    let since = Date.now();
+    const settled = await until(async () => {
+      const now = await read();
+      if (now !== before) since = Date.now();
+      before = now;
+      const still = Date.now() - since;
+      // Hero can hold an unrelated request open, so a list that stands still for long counts all the same.
+      return still > 6_000 || (still > 1_500 && open.size === 0);
+    }, (still) => still, 20_000);
+    if (!settled.ok) throw new Error('the extension list was still loading 20 seconds after the clinic filter changed');
+    return { value: { extensions: before === '' ? [] : before.split(',') } };
+  } finally {
     page.off('request', began).off('requestfinished', ended).off('requestfailed', ended);
-    throw new Error(missing);
   }
-  // The table refills from the server, so the list counts once no request is open and the list stands still.
-  const read = async () => (await dialogOf(page).locator('mat-cell.cdk-column-extensionNumber').allInnerTexts()).map((t) => t.trim()).join(',');
-  let before = await read();
-  let since = Date.now();
-  const settled = await until(async () => {
-    const now = await read();
-    if (now !== before || open.size > 0) since = Date.now();
-    before = now;
-    return Date.now() - since > 1_500;
-  }, (still) => still, 20_000);
-  page.off('request', began).off('requestfinished', ended).off('requestfailed', ended);
-  if (!settled.ok) throw new Error('the extension list was still loading 20 seconds after the clinic filter changed');
-  return { value: { extensions: before === '' ? [] : before.split(',') } };
 });
 
 snippet('mango.saveCallSettings', 'Press Save in the call settings dialog and wait until the dialog closes. with: as. unproven', async (ctx, args) => {

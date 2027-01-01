@@ -52,7 +52,8 @@ snippet('sso.enterCode', 'Type the emailed code on the 2-factor page and press C
   await field.fill(word(args, 'code'));
   const error = at(page, 'directory-mfa-error'); // SsoMfaPage.cs ErrorLocator
   const press = () => at(page, 'directory-mfa-submit-button').click(); // SsoMfaPage.cs ClickConfirmCodeAsync
-  const outcome = await answerTo(page, press, { in: () => field.isHidden(), refused: () => error.isVisible() }, 30_000);
+  // An expired session takes the field away and shows the error, so the error is asked first and the page must be gone too.
+  const outcome = await answerTo(page, press, { refused: () => error.isVisible(), in: async () => (await field.isHidden()) && !(await error.isVisible()) }, 30_000);
   if (outcome === 'refused') throw new Error(`the 2-factor page refused the code: ${(await error.innerText()).trim()}`);
   if (outcome === '') throw new Error('the 2-factor page neither accepted nor refused the code within 30 seconds');
 });

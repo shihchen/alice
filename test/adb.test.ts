@@ -67,7 +67,7 @@ describe('adb snippets', () => {
     answer('shell monkey', 'Events injected: 1\n');
     answer('shell pidof', '4242\n');
     expect((await run('adb.startApp', { package: APP, seconds: 0 })).value.pid).toBe('4242');
-    answer('shell monkey', '** No activities found to run, monkey aborted.\n');
+    answer('shell monkey', 'args: [-p, x]\n arg: "-p"\n arg: "x"\n arg: "-c"\n** No activities found to run, monkey aborted.\n', 252);
     await expect(run('adb.startApp', { package: APP, seconds: 0 })).rejects.toThrow('is the app installed');
     answer('shell monkey', "error: device 'stub-phone' not found\n", 1);
     const e = await run('adb.startApp', { package: APP, seconds: 0 }).catch((x) => x);

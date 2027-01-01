@@ -40,7 +40,7 @@ function adb(device: string, words: string[], timeoutMs = 30_000): Promise<Buffe
       if (e.killed) return reject(new Error(`${what} did not finish within ${timeoutMs / 1000} seconds`));
       const said = `${stderr.toString('utf8')}\n${stdout.toString('utf8')}`.trim().split('\n').slice(0, 3).join(' ');
       // adb's own messages name the phone, and a device id stays out of the run log.
-      reject(new Error(`${what} failed with exit code ${e.code}: ${redactOutput(said).split(device).join('[phone]')}`));
+      reject(Object.assign(new Error(`${what} failed with exit code ${e.code}: ${redactOutput(said).split(device).join('[phone]')}`), { output: `${stderr.toString('utf8')}\n${stdout.toString('utf8')}` }));
     });
   });
 }
@@ -71,8 +71,9 @@ snippet('adb.startApp', 'Start an app on an Android phone and check that the app
       throw e;
     });
   // monkey starts the app's own launcher screen, so the step needs no activity name.
-  const out = await shell(device, ['monkey', '-p', name, '-c', 'android.intent.category.LAUNCHER', '1']).catch((e: Error) => {
-    if (/No activities found|monkey aborted/i.test(e.message)) return e.message;
+  const out = await shell(device, ['monkey', '-p', name, '-c', 'android.intent.category.LAUNCHER', '1']).catch((e: Error & { output?: string }) => {
+    // monkey prints its arguments first, so the reason can sit below the lines that the message quotes.
+    if (/No activities found|monkey aborted/i.test(e.output ?? '')) return e.output!;
     throw e;
   });
   if (/No activities found|monkey aborted/i.test(out)) throw new Error(`the phone could not start ${name}; is the app installed?`);

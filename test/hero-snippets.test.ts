@@ -33,7 +33,7 @@ const ADMIN = `
 
 const MFA = `<div data-testid="directory-mfa-page"><button data-testid="directory-mfa-submit-button">Email code</button><input data-testid="directory-mfa-code-input" style="display:none"><p data-testid="directory-mfa-error" style="display:none">Invalid verification code</p></div>
   <script>const t = (id) => document.querySelector('[data-testid="' + id + '"]');
-  t('directory-mfa-submit-button').onclick = () => { const f = t('directory-mfa-code-input'); if (f.style.display === 'none') f.style.display = ''; else if (f.value === '123456') f.style.display = 'none'; else t('directory-mfa-error').style.display = ''; };</script>`;
+  t('directory-mfa-submit-button').onclick = () => { const f = t('directory-mfa-code-input'); if (f.style.display === 'none') f.style.display = ''; else if (f.value === '000000') { f.style.display = 'none'; t('directory-mfa-error').textContent = 'Your session expired'; t('directory-mfa-error').style.display = ''; } else if (f.value === '123456') { f.style.display = 'none'; t('directory-mfa-error').style.display = 'none'; } else t('directory-mfa-error').style.display = ''; };</script>`;
 
 const verifyPage = (good: boolean) => `<button data-testid="directory-verify-email-link-verify-button" onclick="document.querySelector('[data-testid=directory-verify-email-link-${good ? 'verified' : 'error'}]').style.display=''">Verify</button>
   <p data-testid="directory-verify-email-link-verified" style="display:none"> Your address is verified. </p><p data-testid="directory-verify-email-link-error" style="display:none">This link has expired.</p>`;
@@ -83,6 +83,9 @@ describe('Hero and sign-in snippets', () => {
     await run('sso.requestEmailCode');
     await expect(run('sso.enterCode', { code: '999999' })).rejects.toThrow('Invalid verification code');
     await run('sso.enterCode', { code: 123456 });
+    await run('web.open', { url: `${stub.url}/mfa/` });
+    await run('sso.requestEmailCode');
+    await expect(run('sso.enterCode', { code: '000000' })).rejects.toThrow('Your session expired');
   });
 
   it('tells hero.signIn users about the code page', async () => {
