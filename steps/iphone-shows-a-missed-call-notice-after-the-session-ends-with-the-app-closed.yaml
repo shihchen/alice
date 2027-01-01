@@ -1,0 +1,222 @@
+name: "An iPhone shows the missed-call notice for a call that arrives after its session ended with Curve Mobile closed"
+tags: [phone, mobile, suntory, call, sign-in, ios, real-phone, sandbox-only]
+needs:
+  browser: 1
+  mobile: 1
+covers: [PHONE-483, 483-30]
+steps:
+  - do: "On the iPhone, connect the VPN, install or update Curve Mobile QA from TestFlight with the build that the test plan names, and allow the microphone and notifications. Keep the passcode on"
+    by: person
+    why: "the screen is on the real phone"
+    expect: "Does TestFlight show that build installed, with Microphone and Notifications on for Curve Mobile QA in the iPhone's Settings?"
+
+  - do: "Open Curve Mobile, sign in to {{target.tenant}}us0 with the phone's test user if the sign-in screen shows, and choose your own phone line"
+    by: person
+    why: "the screen is on the real phone"
+    expect: "Does the strip at the top of the Phone screen show the line's name alone, with no \"connecting…\"?"
+
+  - do: "Read the extension of the line chosen on the iPhone and type it"
+    by: person
+    why: "the extension is on the phone's screen"
+    ask: "Extension of the line chosen on the phone"
+    save: phoneExtension
+
+  - do: "Type the username of the user signed in on the iPhone, as Balvenie's Users table holds it: the sign-in name with its dots left out"
+    by: person
+    why: "only the tester knows which user the iPhone holds"
+    ask: "Username of the iPhone's user, without dots"
+    save: testUser
+
+  - do: "Open Hero on {{target.tenant}} in the browser window"
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.heroUrl}}"
+
+  - do: "Sign in in the browser window, as the caller and not as the phone's user, if the window shows the Curve sign-in page"
+    by: person
+    why: "the sign-in sends a code to the tester's own mailbox"
+    expect: "Does the window show Hero's schedule, past the sign-in page?"
+
+  - do: "Open Suntory in the same window"
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: "Read the phone seats that the seat picker offers"
+    by: script
+    snippet: suntory.listSeats
+    save: seats
+
+  - do: "Choose a seat to call from, other than the phone's own line"
+    by: person
+    why: "only the tester knows which seat is free to use"
+    ask: "The seat picker offers: {{seats.names}}. Type the seat to call from"
+    save: seat
+
+  - do: "Take the seat \"{{seat}}\" and wait until the phone panel reads Ready"
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seat}}"
+
+  - do: "Open Notification Centre and clear every Curve Mobile notice, so that an old notice cannot count"
+    by: person
+    why: "the screen is on the real phone"
+    expect: "Is Notification Centre free of Curve Mobile notices?"
+
+  - do: "Connect the iPhone to your computer with a cable. In the Console app, select the iPhone, type Curve in the search field and press Start streaming. Leave it running"
+    by: person
+    why: "the device log is read from the real phone over a cable"
+    expect: "Does Console show new lines coming from the iPhone?"
+
+  - do: "Close Curve Mobile: swipe it away in the app switcher. Then lock the iPhone with its side button. Do not open Curve Mobile again until a later step asks you to"
+    by: person
+    why: "the screen is on the real phone"
+    expect: "Is Curve Mobile gone from the app switcher, and is the iPhone locked and asking for a passcode to open?"
+
+  - do: "Check that Balvenie holds at least one Curve Mobile session for the user"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        set -eu
+        export AWS_PROFILE=sandbox AWS_REGION=us-east-1
+        [[ "$INSTANCE" =~ ^[a-z0-9-]+$ ]] || { echo "bad instance name"; exit 1; }
+        [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
+        f=$(mktemp)
+        { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
+        docker exec curvectl-default-sso-db psql -U postgres -d sso -At -c "SELECT 'mobile_sessions=' || count(g.*) FROM \"Users\" u LEFT JOIN \"PersistedGrants\" g ON g.\"SubjectId\" = 'cdnewco:directory::' || u.\"Id\"::text AND g.\"ClientId\" = 'curve_mobile' WHERE u.\"Username\" = '$U'" </dev/null
+        EOF
+        } > "$f"
+        s=$(aws cloudformation describe-stacks --stack-name "qa-$INSTANCE-app" --query 'Stacks[].Outputs[?OutputKey==`ServerId`].OutputValue' --output text)
+        c=$(aws ssm send-command --instance-ids "$s" --document-name AWS-RunShellScript --parameters "commands=[\"echo $(base64 < "$f" | tr -d '\n') | base64 -d | bash\"]" --query Command.CommandId --output text)
+        sleep 10
+        out=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text)
+        rm -f "$f"
+        echo "$out"
+        echo "$out" | grep -q '^Success'
+        echo "$out" | grep -qE 'mobile_sessions=[1-9]'
+      env:
+        INSTANCE: "{{target.tenant}}"
+        TESTUSER: "{{testUser}}"
+      timeoutMs: 120000
+    save: sessionsBefore
+
+  - do: "End the user's session on the server: copy the user's Curve Mobile session rows on the {{target.tenant}} instance and delete them"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        set -eu
+        export AWS_PROFILE=sandbox AWS_REGION=us-east-1
+        [[ "$INSTANCE" =~ ^[a-z0-9-]+$ ]] || { echo "bad instance name"; exit 1; }
+        [[ "$TESTUSER" =~ ^[A-Za-z0-9_@-]+$ ]] || { echo "bad username"; exit 1; }
+        f=$(mktemp)
+        { printf "U='%s'\n" "$TESTUSER"; cat <<'EOF'
+        set -e
+        P="docker exec curvectl-default-sso-db psql -U postgres -d sso -v ON_ERROR_STOP=1"
+        ID=$($P -At -c "SELECT \"Id\" FROM \"Users\" WHERE \"Username\" = '$U'" </dev/null)
+        [ "$(echo "$ID" | grep -c .)" = 1 ] || { echo "expected one user, got: $ID"; exit 1; }
+        W="\"ClientId\" = 'curve_mobile' AND \"SubjectId\" = 'cdnewco:directory::$ID'"
+        B=/root/persistedgrants-$(date +%Y%m%d-%H%M%S).csv
+        $P -c "COPY (SELECT * FROM \"PersistedGrants\" WHERE $W) TO STDOUT WITH CSV HEADER" </dev/null > "$B"
+        wc -l "$B"
+        $P -c "DELETE FROM \"PersistedGrants\" WHERE $W" </dev/null
+        EOF
+        } > "$f"
+        s=$(aws cloudformation describe-stacks --stack-name "qa-$INSTANCE-app" --query 'Stacks[].Outputs[?OutputKey==`ServerId`].OutputValue' --output text)
+        c=$(aws ssm send-command --instance-ids "$s" --document-name AWS-RunShellScript --parameters "commands=[\"echo $(base64 < "$f" | tr -d '\n') | base64 -d | bash\"]" --query Command.CommandId --output text)
+        sleep 10
+        out=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text)
+        rm -f "$f"
+        echo "$out"
+        echo "$out" | grep -q '^Success'
+        echo "$out" | grep -qE 'DELETE [1-9]'
+      env:
+        INSTANCE: "{{target.tenant}}"
+        TESTUSER: "{{testUser}}"
+      timeoutMs: 120000
+    save: ended
+
+  - do: "Lay the locked iPhone where you can see it. Do not touch it and do not open Curve Mobile. Continue and watch it at once, because the next steps place the call"
+    by: person
+    why: "the tester must be looking when the call arrives"
+    expect: "Is the iPhone still locked, with Curve Mobile not opened since you swiped it away?"
+
+  - do: "Note the time before the call"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        printf %s "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    save: callStart
+
+  - do: "Call extension {{phoneExtension}} from Suntory without anyone opening Curve Mobile"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Do not touch or answer the iPhone. Watch it until the call has rung out, which is when voicemail answers in Suntory or the call ends there (allow 60 seconds)"
+    by: person
+    why: "needs eyes and ears on a real phone"
+    expect: "Did the iPhone ring for a moment and then stop by itself, while the call went on ringing in Suntory?"
+
+  - do: "Hang up from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Check in Hero's log that Hero sent a call push for this call"
+    by: script
+    snippet: shell.run
+    with:
+      command: |
+        set -eu
+        export AWS_PROFILE=sandbox AWS_REGION=us-east-1
+        [[ "$INSTANCE" =~ ^[a-z0-9-]+$ ]] || { echo "bad instance name"; exit 1; }
+        [[ "$SINCE" =~ ^[0-9TZ:-]+$ ]] || { echo "bad start time"; exit 1; }
+        f=$(mktemp)
+        { printf "S='%s'\n" "$SINCE"; cat <<'EOF'
+        docker logs --since "$S" curvectl-default-hero-dotnet-worker 2>&1 | grep -E 'mobile_push_wakeup|woke' | tail -20
+        docker logs --since "$S" curvectl-default-proxy 2>&1 | grep 'CurveMobile/' | grep 'connect/token' | tail -10
+        EOF
+        } > "$f"
+        s=$(aws cloudformation describe-stacks --stack-name "qa-$INSTANCE-app" --query 'Stacks[].Outputs[?OutputKey==`ServerId`].OutputValue' --output text)
+        c=$(aws ssm send-command --instance-ids "$s" --document-name AWS-RunShellScript --parameters "commands=[\"echo $(base64 < "$f" | tr -d '\n') | base64 -d | bash\"]" --query Command.CommandId --output text)
+        sleep 10
+        out=$(aws ssm get-command-invocation --instance-id "$s" --command-id "$c" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text)
+        rm -f "$f"
+        echo "$out"
+        echo "$out" | grep -q '^Success'
+        echo "$out" | grep -qE 'woke [1-9]'
+      env:
+        INSTANCE: "{{target.tenant}}"
+        SINCE: "{{callStart.stdout}}"
+      timeoutMs: 120000
+    save: wake
+
+  - do: "Type the passcode, without opening Curve Mobile, and check the VPN in the VPN app and in Notification Centre"
+    by: person
+    why: "the screen is on the real phone"
+    expect: "Is the VPN still connected, with no notice that the VPN connection was interrupted?"
+
+  - do: "Open Notification Centre, take a screenshot and keep it. Look for the Curve Mobile notice with the title You missed a call and the text Sign in to Curve Mobile to receive calls"
+    by: person
+    why: "a person reads Notification Centre on the real phone"
+    expect: "Does Notification Centre show the Curve Mobile notice You missed a call?"
+
+  - do: "In the Console app, stop the stream, then copy the lines from the time of the call into a text file and keep it with the screenshot"
+    by: person
+    why: "the device log is on the tester's computer"
+    expect: "Did you save the device log lines of the call?"
+
+  - do: "Open Curve Mobile, sign in again and choose your own phone line, so the iPhone is ready for the next test"
+    by: person
+    why: "the screen is on the real phone"
+    expect: "Does the app show the Phone screen with your line, signed in?"
+
+  - do: "Give the seat back"
+    by: script
+    snippet: suntory.leaveSeat
