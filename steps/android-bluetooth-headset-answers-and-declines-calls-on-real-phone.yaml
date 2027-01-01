@@ -1,0 +1,163 @@
+name: On a real Android phone, a Bluetooth headset answers a ringing Curve Dental call and declines the next one
+tags: [phone, mobile, suntory, call, android, real-phone]
+needs:
+  browser: 1
+  mobile: 1
+covers: [day-b9f7ccfd, PHONE-319, 319-20, MOBILE-1001]
+steps:
+  - do: "Check that {{target.tenant}} is a sandbox QA instance. This test never runs on a live tenant"
+    by: person
+    why: "only the tester knows what kind of tenant the name is"
+    expect: "Is {{target.tenant}} a sandbox QA instance?"
+
+  - do: "Pair a Bluetooth headset that has an answer button with the Android phone, in the phone's Bluetooth settings, and put the headset on"
+    by: person
+    why: "needs hands on a real phone and a real headset"
+    expect: "Do the phone's Bluetooth settings show the headset as connected for calls?"
+
+  - do: "Get the Android QA APK of Curve Dental for {{target.tenant}} onto this computer. The Jenkins job qa-build-mobile-app (folder experimental-jobs) builds it with PLATFORM android, MOBILE_APP_BRANCH main, ENVIRONMENT_NAME {{target.tenant}}, MULTI_DOMAIN true and APP_DISTRIBUTION_GROUP qa. Plug the phone into this computer with USB debugging allowed, then type the path of the APK file"
+    by: person
+    why: "only the tester can start the build and knows where the file is saved"
+    ask: "Path of the APK file"
+    save: apk
+
+  - do: "Remove any earlier QA install of Curve Dental from the phone, so that the next install is fresh"
+    by: script
+    snippet: shell.run
+    with:
+      command: >-
+        adb -s "$DEVICE" get-state || exit 1;
+        adb -s "$DEVICE" uninstall com.curvedental.mobile.qa;
+        left=$(adb -s "$DEVICE" shell pm list packages com.curvedental.mobile.qa) || exit 1;
+        case "$left" in *package:com.curvedental.mobile.qa*) exit 1;; esac
+      env:
+        DEVICE: "{{target.phone1.id}}"
+      expect:
+        exitCode: 0
+
+  - do: "Install the APK on the phone"
+    by: script
+    snippet: adb.install
+    with:
+      apk: "{{apk}}"
+    then: [person]
+
+  - do: "Open Curve Dental on the phone and sign in with your test user and the Practice ID {{target.tenant}}us0. Set up the app lock if the app asks. Stop when the Setup Permissions screen shows"
+    by: person
+    why: "the sign-in needs the tester's own login on a real phone"
+    expect: "Does the app show Setup Permissions with the Notifications step?"
+
+  - do: "On the Notifications step tap Allow, allow Android's question, and tap Continue on the list that follows"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Did the Setup Permissions screen close?"
+
+  - do: "Set the phone line to None on every other phone, emulator and Simulator that is signed in with your test user"
+    by: person
+    why: "only the tester knows which devices are signed in"
+    expect: "Is this Android phone the only device that can hold your line?"
+
+  - do: "In Curve Dental, choose your own phone line in the line picker"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does Setup Permissions open again for the line?"
+
+  - do: "Go through the Setup Permissions steps and allow each one. On the Bluetooth headsets step tap Allow and allow Android's question. Then tap Continue on the list that follows"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Did the list show Bluetooth headsets with a check mark before you tapped Continue?"
+
+  - do: "Read the extension of the chosen line on the phone and type it, then leave Curve Dental open with the screen on"
+    by: person
+    why: "the extension is on the phone's screen"
+    ask: "Extension of the line chosen on the phone"
+    save: phoneExtension
+
+  - do: "Open Hero on {{target.tenant}} in the browser window"
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.heroUrl}}"
+
+  - do: "Sign in in the browser window if the window shows the Curve sign-in page"
+    by: person
+    why: "the sign-in sends a code to the tester's own mailbox"
+    expect: "Does the window show Hero's schedule, past the sign-in page?"
+
+  - do: "Open Suntory in the same window"
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: "Read the phone seats that the seat picker offers"
+    by: script
+    snippet: suntory.listSeats
+    save: seats
+
+  - do: "Choose a seat to call from, other than the line chosen on the phone"
+    by: person
+    why: "only the tester knows which seat is free to use"
+    ask: "The seat picker offers: {{seats.names}}. Type the seat to call from"
+    save: seat
+
+  - do: "Take the seat \"{{seat}}\" and wait until the phone panel reads Ready"
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seat}}"
+
+  - do: "Call extension {{phoneExtension}} from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Wait for the phone to ring, and do not touch the phone"
+    by: person
+    why: "needs ears on a real phone and headset"
+    expect: "Does the call ring on the phone or in the headset?"
+
+  - do: "Press the headset's answer button once, without touching the phone"
+    by: person
+    why: "a hand presses the button on a real headset"
+    expect: "Does the phone show the call as connected, with the call timer running?"
+
+  - do: "Check that Suntory's call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: active
+
+  - do: "Hang up from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Look at the phone"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Has the call ended on the phone?"
+
+  - do: "Call extension {{phoneExtension}} from Suntory again"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Wait for the phone to ring again, and do not touch the phone"
+    by: person
+    why: "needs ears on a real phone and headset"
+    expect: "Does the second call ring on the phone or in the headset?"
+
+  - do: "Decline the ringing call from the headset, without touching the phone. Use the headset's own reject gesture, which on many headsets is holding the call button for two seconds"
+    by: person
+    why: "a hand presses the button on a real headset"
+    expect: "Did the phone stop ringing without the call connecting on the phone?"
+
+  - do: "Hang up from Suntory if the call is still up there"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Give the seat back"
+    by: script
+    snippet: suntory.leaveSeat
