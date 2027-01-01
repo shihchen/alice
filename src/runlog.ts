@@ -60,8 +60,9 @@ export function savedBefore(runsRoot: string, slug: string, path: string, from: 
     for (const entry of readRun(dir)) {
       if (entry.kind === 'carried') Object.assign(vars, entry.vars as Record<string, unknown>);
       if (entry.kind === 'step' && (entry.n as number) < from && entry.outcome !== 'fail' && entry.save) {
-        const save = entry.save as { name: string; value: unknown };
-        vars[save.name] = save.value;
+        const save = entry.save as { name: string; value: unknown; hidden?: boolean };
+        // A hidden value never reached the log, so a resumed run asks the person again.
+        if (!save.hidden) vars[save.name] = save.value;
       }
     }
   }

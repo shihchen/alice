@@ -10,6 +10,7 @@ import type { Call } from './session.js';
 import type { Settings } from './settings.js';
 import { findSnippet, listSnippets } from './snippets/registry.js';
 import { loadStepFile, whoIsNeeded } from './stepfile.js';
+import { isSecretName } from './redact.js';
 import { cleanTargets, DEVICE_KINDS, isLive, lastTargets, listDevices, rememberTargets, targetProblems, targetVars, type Targets } from './targets.js';
 import { listTools } from './tools/registry.js';
 import type { Answer, Ask, Doer, StepFile } from './types.js';
@@ -235,8 +236,8 @@ export function startServer(opts: ServeOptions): Promise<Server> {
       const missing = file.steps.filter((s) => s.snippet !== undefined && !findSnippet(s.snippet)).map((s) => s.snippet);
       if (missing.length > 0) problems.push(`no snippet is named ${[...new Set(missing)].join(', ')}`);
       if (problems.length > 0) throw new Refused(400, problems.join('; '));
-      const live = isLive(targets, opts.settings);
-      if (live && body.confirmLive !== true) throw new Refused(409, 'this target is a live tenant', { needsLiveConfirm: true });
+      const live = isLive(targets, opts.settings, file);
+      if (live && body.confirmLive !== true) throw new Refused(409, isLive(targets, opts.settings) ? 'this target is a live tenant' : 'the step file names a live tenant', { needsLiveConfirm: true });
       rememberTargets(file.path, targets);
       const ask = new WebAsk(changed);
       const lines: string[] = [];
@@ -304,6 +305,8 @@ export function startServer(opts: ServeOptions): Promise<Server> {
       const change = changeOf(body);
       if (!change) throw new Refused(400, 'nothing to save');
       if (change.by) doc.setIn(['steps', n - 1, 'by'], change.by);
+      const typedSecrets = Object.entries(change.with ?? {}).filter(([k, v]) => isSecretName(k) && typeof v === 'string' && v !== '' && !v.includes('{{')).map(([k]) => k);
+      if (typedSecrets.length > 0) throw new Refused(400, `alice writes no typed value for ${typedSecrets.join(', ')} into a step file; write {{env.NAME}} there and set NAME in the terminal`);
       if (change.with) doc.setIn(['steps', n - 1, 'with'], doc.createNode(change.with));
       const text = doc.toString({ lineWidth: 0 });
       writeFileSync(`${path}.tmp`, text);

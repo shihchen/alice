@@ -1,5 +1,6 @@
 import { basename, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { isSecretName } from './redact.js';
 import { RunLog, savedBefore } from './runlog.js';
 import { MAIN, Session, type RecordOptions } from './session.js';
 import { findSnippet, type SnippetContext } from './snippets/registry.js';
@@ -64,7 +65,7 @@ export interface StepEntry {
   attempt: number;
   error?: string;
   evidence: string[];
-  save?: { name: string; value: unknown };
+  save?: { name: string; value: unknown; hidden?: boolean };
   changed?: { by?: Doer; with?: string[] };
 }
 
@@ -98,6 +99,12 @@ export class LiveRun {
   readonly toolEntries: ToolEntry[] = [];
   readonly switches = new Map<string, { run: boolean; steps: Set<number> }>();
   private readonly attempts = new Map<number, number>();
+  private readonly hidden = new Set<string>();
+
+  // What a title on the screen or in the log may show: a hidden value reads [hidden].
+  shownVars(): Record<string, unknown> {
+    return Object.fromEntries(Object.entries(this.vars).map(([k, v]) => [k, this.hidden.has(k) ? '[hidden]' : v]));
+  }
   private readonly listeners = new Set<(e: RunEvent) => void>();
   private readonly deps: Deps;
   private tail: Promise<unknown> = Promise.resolve();
@@ -144,7 +151,7 @@ export class LiveRun {
     return this.enqueue(async () => {
       const planned = this.stepAt(n);
       const entry: StepEntry = {
-        kind: 'step', n, do: safeRender(planned.do, this.vars), planned: planned.by, by: planned.by, tried: [],
+        kind: 'step', n, do: safeRender(planned.do, this.shownVars()), planned: planned.by, by: planned.by, tried: [],
         outcome: 'skip', ms: 0, attempt: this.nextAttempt(n), evidence: [],
       };
       this.record(entry);
@@ -271,11 +278,15 @@ export class LiveRun {
       const outcome = done.result.outcome;
       const saved = planned.save !== undefined && outcome !== 'fail' && done.result.value !== undefined;
       if (saved) this.vars[planned.save!] = done.result.value;
+      // A typed password or code serves the later steps of this run from memory and never reaches the run log.
+      const hide = saved && savesSecret(planned);
+      if (hide) this.hidden.add(planned.save!);
+      const shown = this.shownVars();
 
       const entry: StepEntry = {
         kind: 'step',
         n,
-        do: safeRender(planned.do, this.vars),
+        do: safeRender(planned.do, shown),
         planned: base.by,
         by: done.by,
         tried: done.tried,
@@ -284,7 +295,7 @@ export class LiveRun {
         attempt,
         error: outcome === 'fail' ? done.result.note : undefined,
         evidence,
-        save: saved ? { name: planned.save!, value: done.result.value } : undefined,
+        save: saved ? (hide ? { name: planned.save!, value: '[hidden]', hidden: true } : { name: planned.save!, value: done.result.value }) : undefined,
         // The values of a one-try change stay out of the log: a tester may have typed a password there.
         changed: change ? { by: change.by, with: change.with ? Object.keys(change.with) : undefined } : undefined,
       };
@@ -294,6 +305,11 @@ export class LiveRun {
       this.running = undefined;
     }
   }
+}
+
+export function savesSecret(step: Step): boolean {
+  if (step.save === undefined) return false;
+  return isSecretName(step.save) || (typeof step.ask === 'string' && /pass(word|code|phrase)|secret|token|\bpin\b|\bcode\b/i.test(step.ask));
 }
 
 export async function run(file: StepFile, opts: RunOptions): Promise<RunSummary> {
@@ -316,7 +332,7 @@ export async function run(file: StepFile, opts: RunOptions): Promise<RunSummary>
   try {
     for (let n = opts.from; n <= total; n++) {
       const planned = file.steps[n - 1];
-      opts.print(`Step ${n} of ${total} [${planned.by}] ${safeRender(planned.do, vars)}`);
+      opts.print(`Step ${n} of ${total} [${planned.by}] ${safeRender(planned.do, live.shownVars())}`);
       if (opts.mode === 'step' && planned.by !== 'person') await opts.ask.enter('  Press Enter to run this step ');
 
       const entry = await live.runStep(n);

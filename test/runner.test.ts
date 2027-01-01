@@ -329,3 +329,27 @@ describe('LiveRun', () => {
     await expect(run.runStep(1)).rejects.toThrow('this run has ended');
   });
 });
+
+describe('a typed secret', () => {
+  it('serves later steps from memory and stays out of the run log', async () => {
+    calls.length = 0;
+    const file = parseStepFile(
+      `name: t
+steps:
+  - { do: Type the code from the email, by: person, ask: Verification code, save: emailed }
+  - { do: Type the extension, by: person, ask: Extension on the phone, save: extension }
+  - { do: "Use {{emailed}} for {{extension}}", by: script, snippet: t.use, with: { value: "{{emailed}}", seat: "{{extension}}" } }
+`,
+      'steps/secret.yaml',
+    );
+    const opts = options([], {}, ['493021', '1004']);
+    const summary = await run(file, opts);
+    expect(summary.passed).toBe(true);
+    expect(calls).toContain('use:{"value":"493021","seat":"1004"}');
+    const log = readFileSync(join(summary.dir, 'run.jsonl'), 'utf8');
+    expect(log).not.toContain('493021');
+    expect(log).toContain('"hidden":true');
+    expect(log).toContain('Use [hidden] for 1004');
+    expect(opts.lines.join('\n')).not.toContain('493021');
+  });
+});

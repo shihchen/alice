@@ -118,3 +118,17 @@ describe('alice publish', () => {
     expect(() => git('log', '-1')).toThrow();
   });
 });
+
+describe('a tenant written into a step', () => {
+  it('makes the run live, and a refused tenant stops the run', async () => {
+    const { cleanTargets, isLive, targetProblems } = await import('../src/targets.js');
+    const sandbox = cleanTargets({ tenant: 'shihchen517' });
+    const plain = parseStepFile('name: t\nsteps:\n  - { do: Open, by: script, snippet: web.open, with: { url: "{{target.heroUrl}}" } }\n', 'steps/x.yaml');
+    const live = parseStepFile('name: t\nsteps:\n  - { do: Open, by: script, snippet: web.open, with: { url: "https://WayneDentalus0.hero.waynedental.cdhero.net/" } }\n', 'steps/x.yaml');
+    const refused = parseStepFile('name: t\nsteps:\n  - { do: Open Hero on hendersondental, by: person }\n', 'steps/x.yaml');
+    expect(isLive(sandbox, settings, plain)).toBe(false);
+    expect(isLive(sandbox, settings, live)).toBe(true);
+    expect(targetProblems(plain, sandbox, settings)).toEqual([]);
+    expect(targetProblems(refused, sandbox, settings).join()).toContain('the step file names hendersondental');
+  });
+});

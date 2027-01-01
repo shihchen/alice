@@ -252,7 +252,7 @@ async function runCommand(args: string[]): Promise<number> {
   const targets = cleanTargets(rawTargets);
   const problems = targetProblems(file, targets, loadSettings());
   if (problems.length > 0) return usage(`${problems.join('\n')}\nName the targets with --tenant <name> and --target <name>=<value>.`);
-  const live = isLive(targets, loadSettings());
+  const live = isLive(targets, loadSettings(), file);
   if (live && !confirmLive) {
     if (!process.stdin.isTTY) return usage('this target is a live tenant; add --confirm-live to run against live data');
     const typed = await terminalAsk().text(`"${targets.tenant ?? 'This target'}" is a LIVE tenant. Steps will act on live data. Type yes to start: `);
@@ -267,7 +267,17 @@ async function runCommand(args: string[]): Promise<number> {
   const verdict = summary.passed ? 'PASSED' : summary.stoppedAt ? `STOPPED at step ${summary.stoppedAt}` : 'FINISHED with open answers';
   console.log(`${verdict}: ${c.pass} passed, ${c.fail} failed, ${c['not-sure']} not sure`);
   console.log(`Evidence: ${summary.dir}`);
-  if (summary.stoppedAt) console.log(`Resume with: alice run ${path} --from ${summary.stoppedAt}`);
+  if (summary.stoppedAt) {
+    // The resume line repeats the targets, so a pasted line starts against the same tenant and phones.
+    const quote = (v: string) => (/^[A-Za-z0-9_.:\/=@-]+$/.test(v) ? v : `'${v.replace(/'/g, `'\\''`)}'`);
+    const again = [
+      ...(rawTargets.tenant ? ['--tenant', quote(rawTargets.tenant)] : []),
+      ...(['heroUrl', 'suntoryUrl', 'ssoUrl'] as const).flatMap((k) => (rawTargets[k] ? ['--target', quote(`${k}=${rawTargets[k]}`)] : [])),
+      ...rawTargets.devices.flatMap((d) => ['--target', quote(`${d.name}=${d.id}`)]),
+      ...Object.entries(rawTargets.extra).flatMap(([k, v]) => ['--target', quote(`${k}=${v}`)]),
+    ];
+    console.log(`Resume with: alice run ${[path, ...again, '--from', String(summary.stoppedAt)].join(' ')}`);
+  }
   return summary.passed ? 0 : 1;
 }
 
