@@ -1,0 +1,71 @@
+# Run after 08:00 UTC on the day after "nightly-call-sweep-timer-on-k3s". It does not prove the cloud pod's IAM
+# permission or the real deploy.
+name: The nightly call sweep CronJob ran by itself at 08:00 UTC and moved the practice's mark
+tags: [phone, hero, api]
+needs:
+  browser: 0
+  mobile: 0
+covers: [PHONE-208, 208-03]
+steps:
+  - do: >-
+      Wait until after 08:10 UTC on the day after the first step file, then open a terminal on the Hyper-V VM.
+      Run date -u; systemctl is-active k3s; docker ps | grep hero-dotnet-worker
+    by: person
+    why: alice has no terminal snippet
+    expect: Is it past 08:10 UTC, is k3s active and is the Worker container Up since before 08:00 UTC?
+
+  - do: Type the practice name you wrote down yesterday.
+    by: person
+    why: a saved value does not carry from another step file
+    ask: Practice schema name
+    save: practice
+
+  - do: Type the last_swept_to value you wrote down yesterday.
+    by: person
+    why: a saved value does not carry from another step file
+    ask: Yesterday's last_swept_to
+    save: yesterdayMark
+
+  - do: >-
+      Read when the CronJob last fired. The finished Job is already deleted, so the CronJob's own status is the
+      record. Run
+      kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml -n hero get cronjob hero-send-telephony-call-sweep -o jsonpath='{.status.lastScheduleTime}{" "}{.status.lastSuccessfulTime}{"\n"}'
+    by: person
+    why: alice has no terminal snippet
+    expect: Is the first time today at 08:00 UTC?
+
+  - do: Read the second time of the same output. If it is missing or older, the pod failed; check the credentials' expiry.
+    by: person
+    why: alice has no terminal snippet
+    expect: Is the second time today, after 08:00 UTC?
+
+  - do: >-
+      Read the Worker's log around 08:00 UTC. Run
+      docker logs --since "$(date -u +%Y-%m-%dT07:55:00Z)" --until "$(date -u +%Y-%m-%dT08:20:00Z)" curvectl-default-hero-dotnet-worker 2>&1 | grep -i 'call sweep'
+    by: person
+    why: alice has no terminal snippet
+    expect: Is there a line "Sending DialStack call sweeps for N practices, as a nightly sweep." with N at least 1?
+
+  - do: >-
+      Read the marks. Yesterday's last_swept_to was {{yesterdayMark}}. Run
+      docker exec curvectl-default-hero-db psql -U postgres -d hero -c 'SELECT dialstack_account_id, last_swept_to, updated_at FROM "{{practice}}".telephony_call_sweep_marks'
+    by: person
+    why: alice has no terminal snippet
+    expect: Is last_swept_to later than {{yesterdayMark}}?
+
+  - do: >-
+      Clean up. Delete what the test made in k3s, including the credentials Secret, and stop k3s. Run
+      K=/etc/rancher/k3s/k3s.yaml;
+      kubectl --kubeconfig $K -n hero delete cronjob/hero-send-telephony-call-sweep secret/aws-sweep-credentials serviceaccount/hero-server-sa;
+      kubectl --kubeconfig $K -n hero get secret aws-sweep-credentials; sudo systemctl stop k3s; rm -rf /tmp/phone-208
+    by: person
+    why: needs sudo, and no credential may stay behind
+    expect: Did the get secret command answer NotFound?
+
+  - do: >-
+      If you want your stack back on master, run curvectl config:edit, set the Hero image tags back to
+      master-latest and run curvectl hero:start. Remember that the result does not prove the cloud pod's AWS
+      permission or the real deploy.
+    by: person
+    why: the local stack is the tester's own
+    expect: Is your local stack in the state you want to keep?
