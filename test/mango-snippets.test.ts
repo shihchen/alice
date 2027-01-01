@@ -25,7 +25,7 @@ const PAGE = `
         if (!opens) return;
         const p = document.getElementById('panel');
         p.innerHTML = '<div class="mat-select-panel">' + Object.keys(rows).map((c) => '<mat-option style="display:block" aria-selected="' + chosen.includes(c) + '">' + c + '</mat-option>').join('') + '</div>';
-        p.querySelectorAll('mat-option').forEach((o) => (o.onclick = () => { const on = o.getAttribute('aria-selected') !== 'true'; o.setAttribute('aria-selected', on); chosen = on ? [...chosen, o.textContent] : chosen.filter((c) => c !== o.textContent); fetch(slowPath).then(() => setTimeout(table, redrawMs)); }));
+        p.querySelectorAll('mat-option').forEach((o) => (o.onclick = () => { const on = o.getAttribute('aria-selected') !== 'true'; o.setAttribute('aria-selected', on); chosen = on ? [...chosen, o.textContent] : chosen.filter((c) => c !== o.textContent); fetch(slowPath, { cache: 'no-store' }).then(() => setTimeout(table, redrawMs)); }));
       };
       over.querySelector('.mat-raised-button').onclick = () => { document.title = 'saved ' + [...ticked].sort().join(','); over.innerHTML = ''; };
     };
