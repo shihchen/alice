@@ -1,0 +1,57 @@
+name: "Curve Mobile on Android stays signed in after 20 minutes in airplane mode"
+tags: [phone, mobile, sign-in, android, real-phone]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-515, 515-05]
+steps:
+  - do: "On the Android phone, open Curve Mobile on the build with the PHONE-515 change for {{target.tenant}}. Sign in with your test user if the sign-in screen shows, and pass the app lock if the app asks"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the app show Schedule, signed in?"
+
+  - do: "Go to the home screen without swiping the app away, then switch airplane mode on in the quick settings"
+    by: person
+    why: "airplane mode is switched on the phone"
+    expect: "Does the phone show the airplane mode symbol, with Wi-Fi off?"
+
+  - do: "Read the clock and type the time at which the phone went offline"
+    by: person
+    why: "the clock is read by the tester"
+    ask: "Time airplane mode went on"
+    save: offlineSince
+
+  - do: "Leave Curve Mobile in the background for at least 20 minutes, counted from {{offlineSince}}"
+    by: person
+    why: "the wait happens on the phone"
+    expect: "Have at least 20 minutes passed with airplane mode on the whole time?"
+
+  - do: "With airplane mode still on, open Curve Mobile and pass the app lock"
+    by: person
+    why: "needs the tester's fingerprint or PIN"
+    expect: "Does the app open with no sign-in screen?"
+
+  - do: "Still offline, open Schedule"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does Schedule show a connection error, such as \"The schedule could not be loaded.\"?"
+
+  - do: "Switch airplane mode off, and connect the VPN again if the tenant needs it"
+    by: person
+    why: "airplane mode is switched on the phone"
+    expect: "Is the phone back on its network?"
+
+  - do: "Return to Curve Mobile and open Schedule. Pass the app lock if asked, and tap Try again once if the app offers it"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does Schedule load with no sign-in asked for?"
+
+  - do: "Open Patients, and tap Try again once if the app offers it"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does Patients load with no sign-in asked for?"
+
+  - do: "Open Messages"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does Messages load, an empty list included, with no error and no sign-in asked for?"

@@ -8,6 +8,8 @@ const DEVICE_IDS: Array<[RegExp, string]> = [
   [/\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}\b/, 'an iPhone id'],
   [/\b[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\b/, 'a Simulator id'],
 ];
+// A setting such as refreshTokenExpiration names a token and holds a word such as "sliding", which is no secret.
+const SETTING = /(expiration|lifetime|reuse|usage|type|mode)$/i;
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)[A-Za-z0-9_.]*\s*\}\}/g;
 
 function texts(value: unknown, out: string[] = []): string[] {
@@ -20,7 +22,7 @@ function texts(value: unknown, out: string[] = []): string[] {
 function secretValues(value: unknown, out: string[] = []): string[] {
   if (value === null || typeof value !== 'object') return out;
   for (const [k, v] of Object.entries(value)) {
-    if (typeof v === 'string' && isSecretName(k) && v.trim() !== '' && !v.includes('{{')) out.push(k);
+    if (typeof v === 'string' && isSecretName(k) && !SETTING.test(k) && v.trim() !== '' && !v.includes('{{')) out.push(k);
     else secretValues(v, out);
   }
   return out;

@@ -1,0 +1,42 @@
+name: "Curve Mobile on Android stays signed in after 20 minutes in the background"
+tags: [phone, mobile, sign-in, android, real-phone]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-515, 515-03]
+steps:
+  - do: "On the Android phone, open Curve Mobile on the build with the PHONE-515 change for {{target.tenant}}. Sign in with your test user if the sign-in screen shows, and pass the app lock if the app asks"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the app show Schedule, signed in?"
+
+  - do: "Go to the home screen without swiping the app away, read the clock and type the time"
+    by: person
+    why: "the clock is read by the tester"
+    ask: "Time the app went to the background"
+    save: awaySince
+
+  - do: "Leave the phone alone for at least 20 minutes, counted from {{awaySince}}. The access token lives 15 minutes, so a shorter wait proves nothing"
+    by: person
+    why: "the wait happens on the phone"
+    expect: "Have at least 20 minutes passed with the app in the background the whole time?"
+
+  - do: "Open Curve Mobile and pass the app lock"
+    by: person
+    why: "needs the tester's fingerprint, face or PIN"
+    expect: "Does the app ask for its app lock alone, with no sign-in screen?"
+
+  - do: "Open Schedule"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does Schedule load fresh data with no error text?"
+
+  - do: "Open Patients"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does Patients load with no error text?"
+
+  - do: "Open Messages"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does Messages load, an empty list included, with no error text and no sign-in asked for?"

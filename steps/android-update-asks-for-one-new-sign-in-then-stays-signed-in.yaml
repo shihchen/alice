@@ -1,0 +1,72 @@
+name: "After an update over an older sign-in, Curve Mobile on Android asks for one new sign-in and then stays signed in"
+tags: [phone, mobile, sign-in, android, real-phone]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-515, 515-01, 515-02, 515-04]
+steps:
+  - do: "Find the APK file of the older build, made before the PHONE-515 change for {{target.tenant}}, and type its path on this computer"
+    by: person
+    why: "only the tester knows where the build file is"
+    ask: "Path of the older APK file"
+    save: olderApk
+
+  - do: "Find the APK file of the newer build, made with the PHONE-515 change for {{target.tenant}}, and type its path on this computer"
+    by: person
+    why: "only the tester knows where the build file is"
+    ask: "Path of the newer APK file"
+    save: newerApk
+
+  - do: "Install the older build on the phone"
+    by: script
+    snippet: adb.install
+    with:
+      apk: "{{olderApk}}"
+    then: [person]
+
+  - do: "Open Curve Mobile, sign in with your test user, use {{target.tenant}} as the start of the Practice ID, and pass the app lock if the app asks"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the app show Schedule, signed in on the older build?"
+
+  - do: "Install the newer build over the older one, keeping the app's data"
+    by: script
+    snippet: adb.install
+    with:
+      apk: "{{newerApk}}"
+    then: [person]
+
+  - do: "Open Curve Mobile and pass the app lock if the app asks"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the sign-in screen show with the text \"You were signed out. Sign in again to keep using Curve Dental.\"? An app that opens on Schedule is a failure."
+
+  - do: "Sign in again with your test user"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the app accept the sign-in and show Schedule with data and no error text?"
+
+  - do: "Open Patients"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does Patients load with no error text?"
+
+  - do: "Open Messages, then Team"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the Team list load, an empty list included, with no error text?"
+
+  - do: "Open Messages, then Patients"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the Patients list of texts load, an empty list included, with no error text?"
+
+  - do: "Open the phone line picker and leave the line on None"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the picker list the practice's phone lines?"
+
+  - do: "Swipe Curve Mobile away in the app switcher, open the app again and pass the app lock"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the app open on Schedule, signed in, with no sign-in screen and no signed-out text?"

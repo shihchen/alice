@@ -1,0 +1,92 @@
+name: "Curve Mobile on an iPhone stays signed in after a restart and a call placed before the first passcode entry"
+tags: [phone, mobile, suntory, call, sign-in, ios, real-phone]
+needs:
+  browser: 1
+  mobile: 1
+covers: [PHONE-517, 517-08]
+steps:
+  - do: "On the iPhone, open Curve Mobile on the build with the PHONE-517 change for {{target.tenant}}. Sign in with your test user if the sign-in screen shows, and pass the app lock if the app asks"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does the app show Schedule, signed in?"
+
+  - do: "In Curve Mobile, choose your own phone line in the line picker"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does the strip at the top show the line as connected?"
+
+  - do: "Read the extension of the chosen line and type it"
+    by: person
+    why: "the extension is on the phone's screen"
+    ask: "Extension of the line chosen on the phone"
+    save: phoneExtension
+
+  - do: "Open Hero on {{target.tenant}} in the browser window"
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.heroUrl}}"
+
+  - do: "Sign in in the browser window if the window shows the Curve sign-in page"
+    by: person
+    why: "the sign-in sends a code to the tester's own mailbox"
+    expect: "Does the window show Hero's schedule, past the sign-in page?"
+
+  - do: "Open Suntory in the same window"
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: "Read the phone seats that the seat picker offers"
+    by: script
+    snippet: suntory.listSeats
+    save: seats
+
+  - do: "Choose a seat to call from, other than the line chosen on the phone"
+    by: person
+    why: "only the tester knows which seat is free to use"
+    ask: "The seat picker offers: {{seats.names}}. Type the seat to call from"
+    save: seat
+
+  - do: "Take the seat \"{{seat}}\" and wait until the phone panel reads Ready"
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seat}}"
+
+  - do: "Restart the iPhone. When the lock screen returns, leave the iPhone locked and enter no passcode"
+    by: person
+    why: "a restart of a real iPhone"
+    expect: "Is the iPhone back on its lock screen, with no passcode entered since the restart?"
+
+  - do: "Call extension {{phoneExtension}} from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Watch the locked iPhone for 30 seconds and type whether it rang. A ring and no ring are both right"
+    by: person
+    why: "needs eyes and ears on a real phone"
+    ask: "Did the iPhone ring before the first passcode entry? Type yes or no"
+    save: rangBeforePasscode
+
+  - do: "Hang up from Suntory"
+    by: script
+    snippet: suntory.hangUp
+    then: [person]
+
+  - do: "Enter the iPhone's passcode, connect the VPN if the tenant needs it, open Curve Mobile and pass the app lock"
+    by: person
+    why: "needs the tester's passcode and face"
+    expect: "Does the app open signed in, with no sign-in screen? The sign-in screen is a failure: the app then took a closed Keychain for a lost key."
+
+  - do: "Open Schedule"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does Schedule load with no error text?"
+
+  - do: "Give the seat back"
+    by: script
+    snippet: suntory.leaveSeat

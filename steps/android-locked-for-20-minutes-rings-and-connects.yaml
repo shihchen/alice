@@ -1,0 +1,108 @@
+name: "A call to an Android phone locked for 20 minutes rings and connects with no sign-in asked first"
+tags: [phone, mobile, suntory, call, sign-in, android, real-phone]
+needs:
+  browser: 1
+  mobile: 1
+covers: [PHONE-515, 515-06]
+steps:
+  - do: "On the Android phone, open Curve Mobile on the build with the PHONE-515 change for {{target.tenant}}. Sign in with your test user if the sign-in screen shows, and pass the app lock if the app asks"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the app show Schedule, signed in?"
+
+  - do: "In Curve Mobile, choose your own phone line in the line picker"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Does the strip at the top show the line as connected?"
+
+  - do: "Read the extension of the chosen line and type it"
+    by: person
+    why: "the extension is on the phone's screen"
+    ask: "Extension of the line chosen on the phone"
+    save: phoneExtension
+
+  - do: "Open Hero on {{target.tenant}} in the browser window"
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.heroUrl}}"
+
+  - do: "Sign in in the browser window if the window shows the Curve sign-in page"
+    by: person
+    why: "the sign-in sends a code to the tester's own mailbox"
+    expect: "Does the window show Hero's schedule, past the sign-in page?"
+
+  - do: "Open Suntory in the same window"
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: "Read the phone seats that the seat picker offers"
+    by: script
+    snippet: suntory.listSeats
+    save: seats
+
+  - do: "Choose a seat to call from, other than the line chosen on the phone"
+    by: person
+    why: "only the tester knows which seat is free to use"
+    ask: "The seat picker offers: {{seats.names}}. Type the seat to call from"
+    save: seat
+
+  - do: "Take the seat \"{{seat}}\" and wait until the phone panel reads Ready"
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seat}}"
+
+  - do: "Go to the home screen and lock the Android phone with its side button. Read the clock and type the time"
+    by: person
+    why: "the clock is read by the tester"
+    ask: "Time the phone was locked"
+    save: lockedSince
+
+  - do: "Leave the Android phone locked for at least 20 minutes, counted from {{lockedSince}}. Do not wake the screen"
+    by: person
+    why: "the wait happens on the phone"
+    expect: "Have at least 20 minutes passed with the phone locked the whole time?"
+
+  - do: "Call extension {{phoneExtension}} from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Watch the locked Android phone"
+    by: person
+    why: "needs eyes and ears on a real phone"
+    expect: "Does the phone ring and show the call on its lock screen, with no sign-in, no app lock asked for?"
+
+  - do: "Answer the call on the lock screen"
+    by: person
+    why: "a hand answers the real phone"
+    expect: "Does the call connect with nothing asked for before the answer?"
+
+  - do: "Check that Suntory's call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: "active"
+    save: call
+
+  - do: "Look at the phone and at Suntory"
+    by: person
+    why: "the screen is on the Android phone"
+    expect: "Do both sides show a running call timer?"
+
+  - do: "Hang up from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Unlock the Android phone, open Curve Mobile and pass the app lock"
+    by: person
+    why: "needs the tester's fingerprint, face or PIN"
+    expect: "Does the app open on Schedule, signed in, with no sign-in screen?"
+
+  - do: "Give the seat back"
+    by: script
+    snippet: suntory.leaveSeat

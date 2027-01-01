@@ -1,0 +1,71 @@
+name: "After an update over an older sign-in, Curve Mobile on an iPhone asks for one new sign-in, stays signed in, and a deleted app starts signed out"
+tags: [phone, mobile, sign-in, ios, real-phone]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-517, 517-01, 517-02, 517-03, 517-04]
+steps:
+  - do: "In TestFlight on the iPhone, install the older Curve Mobile build, made before the PHONE-517 change for {{target.tenant}}. The iPhone may label the app Curve Dental"
+    by: person
+    why: "TestFlight on a real iPhone"
+    expect: "Does TestFlight show the older build as the installed one?"
+
+  - do: "Open Curve Mobile, sign in with your test user, use {{target.tenant}} as the start of the Practice ID, and pass the app lock if the app asks"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does the app show Schedule, signed in on the older build?"
+
+  - do: "In TestFlight, update the app in place to the newer build, made with the PHONE-517 change. Do not delete the app first"
+    by: person
+    why: "TestFlight on a real iPhone"
+    expect: "Does TestFlight show the newer build as the installed one?"
+
+  - do: "Open Curve Mobile and pass the app lock if the app asks"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does the sign-in screen show with the text \"You were signed out. Sign in again to keep using Curve Dental.\"? An app that opens on Schedule is a failure."
+
+  - do: "Sign in again with your test user"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does the app accept the sign-in and show Schedule with data and no error text?"
+
+  - do: "Open Patients"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does Patients load with no error text?"
+
+  - do: "Open Messages, then Team"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does the Team list load, an empty list included, with no error text?"
+
+  - do: "Open Messages, then Patients"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does the Patients list of texts load, an empty list included, with no error text?"
+
+  - do: "Open the phone line picker and leave the line on None"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does the picker list the practice's phone lines?"
+
+  - do: "Swipe Curve Mobile away in the app switcher, open the app again and pass the app lock"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does the app open on Schedule, signed in, with no sign-in screen and no signed-out text?"
+
+  - do: "Delete Curve Mobile from the iPhone's home screen"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Is the app gone from the home screen?"
+
+  - do: "Install the same newer build again from TestFlight and open the app"
+    by: person
+    why: "TestFlight on a real iPhone"
+    expect: "Does the sign-in screen show with an empty Practice ID and without the signed-out text?"
+
+  - do: "Sign in with your test user"
+    by: person
+    why: "the screen is on the real iPhone"
+    expect: "Does the app accept the sign-in and show Schedule?"
