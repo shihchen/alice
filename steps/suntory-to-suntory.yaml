@@ -26,7 +26,7 @@ steps:
     with:
       seat: "1001"
 
-  - do: Copy the caller's sign-in to the answering window
+  - do: Open a second, blank window (the answering window) and copy the caller's sign-in into it
     by: script
     snippet: web.copySignIn
     with:
