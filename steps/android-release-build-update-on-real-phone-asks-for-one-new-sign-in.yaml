@@ -62,10 +62,14 @@ steps:
       debuggable: false
     save: newerBuild
 
-  - do: "Compare the two build numbers: the older build is {{olderBuild.build}} and the newer build is {{newerBuild.build}}"
-    by: person
-    why: "the tester compares the two numbers"
-    expect: "Is the newer build number higher than the older one?"
+  - do: "Check that the newer build number {{newerBuild.build}} is higher than the older one {{olderBuild.build}}"
+    by: script
+    snippet: shell.run
+    with:
+      command: "test \"$NEWER\" -gt \"$OLDER\""
+      env:
+        NEWER: "{{newerBuild.build}}"
+        OLDER: "{{olderBuild.build}}"
 
   - do: "Open Curve Mobile and pass the app lock if the app asks"
     by: person
