@@ -130,6 +130,11 @@ steps:
   phone". `alice check` and `alice list` then say whether a test needs a person or suits automation.
 - A `person` step with `ask:` and `save:` takes a typed answer, such as a seat name, and hands the
   answer to later steps.
+- alice hides a typed answer from the run log and from every step title when the `save:` name or
+  the `ask:` text says the answer is a secret (password, passcode, token, secret, code, PIN). The
+  later steps of the same run still read the answer; a resumed run asks the person again.
+- A step that names a live tenant in its own text makes the run live, so alice asks before the
+  run starts. A step that names a refused tenant stops the run.
 - A `person` step shows the `say:` line and asks the `expect:` question. The tester answers yes, no
   or not sure. Ctrl-C at the question ends the run as failed.
 - A failed step stops the run, because later steps build on earlier ones. `--from <n>` resumes.
