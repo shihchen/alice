@@ -1,0 +1,47 @@
+name: Play Console's device catalog reads customer phones as supported and tablets without calling as excluded for the live Curve Mobile build
+tags: [phone, mobile, android]
+needs:
+  browser: 0
+  mobile: 0
+covers: [PHONE-418, 418-09]
+steps:
+  - do: "First check, before anything else: in your own browser, sign in to Play Console, open Curve Mobile and open Testing, then Internal testing. PHONE-458 puts the build there. Read only: change nothing in Play Console during this whole test"
+    by: person
+    why: "Play Console is behind a two-factor Google sign-in"
+    expect: "Does Internal testing list a released live build of Curve Mobile?"
+
+  - do: "Open the device catalog of Curve Mobile (under Reach and devices) and show it for the live build"
+    by: person
+    why: "the catalog is only in Play Console and has no API"
+    expect: "Does the device catalog list devices for the live build?"
+
+  - do: "Search the device catalog for Galaxy A16 and read each variant's status"
+    by: person
+    why: "the catalog is only in Play Console"
+    expect: "Does every Galaxy A16 variant read supported?"
+
+  - do: "Search the device catalog for Pixel 7"
+    by: person
+    why: "the catalog is only in Play Console"
+    expect: "Does the Pixel 7 read supported?"
+
+  - do: "Search the device catalog for the other phone models that customers use, and type the models you searched"
+    by: person
+    why: "only the tester can choose the customer phones and read the catalog"
+    ask: "Phone models searched"
+    save: otherPhones
+
+  - do: "Read the status of each of these phones: {{otherPhones}}"
+    by: person
+    why: "the catalog is only in Play Console"
+    expect: "Does each of these phones read supported?"
+
+  - do: "Search for customer phones that shipped with an older Android version and were later upgraded"
+    by: person
+    why: "needs the tester's judgement on which phones were upgraded"
+    expect: "Does each upgraded phone read supported?"
+
+  - do: "Search the device catalog for tablet models that cannot place calls, such as a Wi-Fi only Galaxy Tab"
+    by: person
+    why: "needs the tester's judgement on which tablets have no calling"
+    expect: "Does each tablet without calling read excluded?"
