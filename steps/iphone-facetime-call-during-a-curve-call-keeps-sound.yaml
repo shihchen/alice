@@ -1,0 +1,308 @@
+name: "On a real iPhone, a Curve Mobile call keeps sound both ways after a FaceTime call is accepted and ended, or declined"
+tags: [phone, mobile, suntory, call, ios, real-phone]
+needs:
+  browser: 1
+  mobile: 1
+covers: [PHONE-368, 368-M2]
+steps:
+  - do: "Open Hero on {{target.tenant}}"
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.heroUrl}}"
+
+  - do: "Sign in if the browser window that alice opened shows the Curve sign-in page"
+    by: person
+    why: "the sign-in sends a code to the tester's own mailbox"
+    expect: "Does that window show Hero, signed in?"
+
+  - do: "Get the window ready to measure call sound"
+    by: script
+    snippet: suntory.soundProbe
+
+  - do: "Open Suntory in the same window"
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: "Read the phone seats that the seat picker offers"
+    by: script
+    snippet: suntory.listSeats
+    save: seats
+
+  - do: "Choose the Suntory seat for the far end, which must be a different line from the phone's line"
+    by: person
+    why: "only the tester knows which seat is free to use"
+    ask: "The seat picker offers: {{seats.names}}. Type the seat that Suntory should use"
+    save: seatChoice
+
+  - do: "Take the seat \"{{seatChoice}}\" in Suntory and wait until the phone panel reads Ready"
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seatChoice}}"
+    save: suntorySeat
+
+  - do: "Type the extension of the Suntory seat \"{{suntorySeat.name}}\""
+    by: person
+    why: "only the tester can tell which extension rings that seat"
+    ask: "Extension that rings the Suntory seat"
+    save: suntoryExtension
+
+  - do: "Set up the sound of the computer. Suntory in alice's window sends a beep as its voice, and plays the phone's sound through the computer. Wear a headset on the computer, or keep the computer's volume low and the phone away from it"
+    by: person
+    why: "only the tester can set the computer's sound"
+    expect: "Can you hear the computer's sound, and tell it apart from the phone's sound?"
+
+  - do: "In TestFlight on the iPhone, install the Curve Mobile QA build that was made for {{target.tenant}}"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does TestFlight show that build as installed?"
+
+  - do: "Sign out of Curve Mobile on every other device that is signed in with the test user"
+    by: person
+    why: "only the tester knows which devices hold the sign-in"
+    expect: "Is the iPhone the only device left signed in with the test user?"
+
+  - do: "Open Curve Mobile. Sign in with the test user, using {{target.tenant}}us0 as the Practice ID, and choose that user's own line (the app can start on None). Allow notifications and the microphone when the app asks"
+    by: person
+    why: "the sign-in needs the tester's own login"
+    expect: "Is the app signed in with your own line chosen?"
+
+  - do: "Type the extension of the line that Curve Mobile has chosen"
+    by: person
+    why: "the extension is on the phone's screen"
+    ask: "Extension of the iPhone's line"
+    save: iphoneExtension
+
+  - do: "On a Mac, open FaceTime and sign in with a second Apple ID, different from the iPhone's Apple ID. On the iPhone, check that FaceTime is on and no Focus is on"
+    by: person
+    why: "the FaceTime call needs a second Apple ID"
+    expect: "Is the Mac ready to place a FaceTime Audio call to the iPhone?"
+
+  - do: "On the iPhone, turn on Settings > Accessibility > Touch > Prevent Lock to End Call"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Is Prevent Lock to End Call on?"
+
+  - do: "In Curve Mobile dial {{suntoryExtension}} and press Call"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the iPhone show the call screen for the outgoing call?"
+
+  - do: "Answer the Curve call in Suntory"
+    by: script
+    snippet: suntory.answer
+    with:
+      timeoutMs: 60000
+
+  - do: "Check that Suntory's Curve call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: "active"
+
+  - do: "Before any FaceTime call, listen on the iPhone and speak into it"
+    by: person
+    why: "needs a voice and ears"
+    say: "Testing before FaceTime, one, two, three."
+    expect: "Do you hear the beep on the iPhone, and your words from the computer?"
+
+  - do: "Ended on the iPhone: on the Mac, place a FaceTime Audio call to the Apple ID of the iPhone"
+    by: person
+    why: "the call comes from a second Apple ID on a Mac"
+    expect: "Does the iPhone offer Hold & Accept, End & Accept and Decline?"
+
+  - do: "Ended on the iPhone: tap Hold & Accept on the iPhone"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Did the FaceTime call connect, with the Curve call shown as held?"
+
+  - do: "Ended on the iPhone: end the FaceTime call on the iPhone, and touch nothing in Curve Mobile"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Did the Curve call resume by itself, with the timer running and no On hold?"
+
+  - do: "Ended on the iPhone: listen on the iPhone"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Do you hear Suntory's beep on the iPhone again within about a second?"
+
+  - do: "Ended on the iPhone: speak into the iPhone and listen to the computer. Keep counting aloud until the sound measurement in the next step has finished"
+    by: person
+    why: "needs a voice and ears"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear your words from the computer within about a second?"
+
+  - do: "Ended on the iPhone: measure that Suntory sends and hears sound"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      inbound: "sound"
+      outbound: "sound"
+    save: soundAfterIphoneEnd
+
+  - do: "Ended from the Mac, resumed in the app: on the Mac, place a FaceTime Audio call to the Apple ID of the iPhone"
+    by: person
+    why: "the call comes from a second Apple ID on a Mac"
+    expect: "Does the iPhone offer Hold & Accept, End & Accept and Decline?"
+
+  - do: "Ended from the Mac, resumed in the app: tap Hold & Accept on the iPhone"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Did the FaceTime call connect, with the Curve call shown as held?"
+
+  - do: "Ended from the Mac, resumed in the app: end the FaceTime call from the Mac, then wait 5 seconds"
+    by: person
+    why: "the Mac's user ends the FaceTime call"
+    expect: "Does the Curve call still read On hold on the iPhone?"
+
+  - do: "Ended from the Mac, resumed in the app: tap Hold in Curve Mobile to resume"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the call timer run again, with no On hold?"
+
+  - do: "Ended from the Mac, resumed in the app: listen on the iPhone"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Do you hear Suntory's beep on the iPhone again within about a second?"
+
+  - do: "Ended from the Mac, resumed in the app: speak into the iPhone and listen to the computer. Keep counting aloud until the sound measurement in the next step has finished"
+    by: person
+    why: "needs a voice and ears"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear your words from the computer within about a second?"
+
+  - do: "Ended from the Mac, resumed in the app: measure that Suntory sends and hears sound"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      inbound: "sound"
+      outbound: "sound"
+    save: soundAfterAppResume
+
+  - do: "Resumed from the lock screen: on the Mac, place a FaceTime Audio call to the Apple ID of the iPhone"
+    by: person
+    why: "the call comes from a second Apple ID on a Mac"
+    expect: "Does the iPhone offer Hold & Accept, End & Accept and Decline?"
+
+  - do: "Resumed from the lock screen: tap Hold & Accept on the iPhone"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Did the FaceTime call connect, with the Curve call shown as held?"
+
+  - do: "Resumed from the lock screen: end the FaceTime call from the Mac, then wait 5 seconds"
+    by: person
+    why: "the Mac's user ends the FaceTime call"
+    expect: "Does the Curve call still read On hold on the iPhone?"
+
+  - do: "Resumed from the lock screen: lock the iPhone with the side button, wake its screen, and tap the selected Hold button on the lock-screen call screen"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Did the HOLD mark go, with the call timer running?"
+
+  - do: "Resumed from the lock screen: listen on the iPhone"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Do you hear Suntory's beep on the iPhone again within about a second?"
+
+  - do: "Resumed from the lock screen: speak into the iPhone and listen to the computer. Keep counting aloud until the sound measurement in the next step has finished"
+    by: person
+    why: "needs a voice and ears"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear your words from the computer within about a second?"
+
+  - do: "Resumed from the lock screen: measure that Suntory sends and hears sound"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      inbound: "sound"
+      outbound: "sound"
+    save: soundAfterSystemResume
+
+  - do: "Unlock the iPhone and open Curve Mobile on the call screen"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Is Curve Mobile's call screen open with the call up and not on hold?"
+
+  - do: "Declined: on the Mac, place a FaceTime Audio call to the Apple ID of the iPhone"
+    by: person
+    why: "the call comes from a second Apple ID on a Mac"
+    expect: "Does the iPhone offer Hold & Accept, End & Accept and Decline?"
+
+  - do: "Declined: tap Decline on the iPhone"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the Curve call carry on, with the timer running and no On hold?"
+
+  - do: "Declined: listen on the iPhone"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Do you hear Suntory's beep on the iPhone again?"
+
+  - do: "Declined: speak into the iPhone and listen to the computer. Keep counting aloud until the sound measurement in the next step has finished"
+    by: person
+    why: "needs a voice and ears"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear your words from the computer?"
+
+  - do: "Declined: measure that Suntory sends and hears sound"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      inbound: "sound"
+      outbound: "sound"
+    save: soundAfterDecline
+
+  - do: "Held in the app first: tap Hold in Curve Mobile"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the call screen read On hold with a timer that counts?"
+
+  - do: "Held in the app first: on the Mac, place a FaceTime Audio call to the Apple ID of the iPhone"
+    by: person
+    why: "the call comes from a second Apple ID on a Mac"
+    expect: "Does the iPhone offer Hold & Accept, End & Accept and Decline?"
+
+  - do: "Held in the app first: tap Hold & Accept on the iPhone"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Did the FaceTime call connect, with the Curve call shown as held?"
+
+  - do: "Held in the app first: end the FaceTime call from the Mac, then wait 5 seconds"
+    by: person
+    why: "the Mac's user ends the FaceTime call"
+    expect: "Does the Curve call still read On hold on the iPhone?"
+
+  - do: "Held in the app first: tap Hold in Curve Mobile to resume (or resume on the iPhone's call screen)"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the call timer run again, with no On hold?"
+
+  - do: "Held in the app first: listen on the iPhone"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Do you hear Suntory's beep on the iPhone again within about a second?"
+
+  - do: "Held in the app first: speak into the iPhone and listen to the computer. Keep counting aloud until the sound measurement in the next step has finished"
+    by: person
+    why: "needs a voice and ears"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear your words from the computer within about a second?"
+
+  - do: "Held in the app first: measure that Suntory sends and hears sound"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      inbound: "sound"
+      outbound: "sound"
+    save: soundAfterDoubleHold
+
+  - do: "Hang up the Curve call from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Give the Suntory seat back"
+    by: script
+    snippet: suntory.leaveSeat
