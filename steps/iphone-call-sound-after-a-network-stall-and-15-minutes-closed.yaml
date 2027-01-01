@@ -1,0 +1,212 @@
+name: "On a real iPhone, calls carry sound both ways after a network stall and after 15 minutes with the app closed, and the app stays signed in"
+tags: [phone, mobile, suntory, call, sign-in, ios, real-phone]
+needs:
+  browser: 1
+  mobile: 1
+covers: [PHONE-444, PHONE-440, 444-30]
+steps:
+  - do: "On the iPhone, connect the VPN, install or update Curve Mobile QA from TestFlight with the build that the test plan names, and allow the microphone and notifications. Keep the passcode on"
+    by: person
+    why: "the screen is on the real phone"
+    expect: "Does TestFlight show that build installed, with Microphone and Notifications on for Curve Mobile QA in the iPhone's Settings?"
+
+  - do: "Open Curve Mobile, sign in to {{target.tenant}}us0 with the phone's test user if the sign-in screen shows, and choose your own phone line"
+    by: person
+    why: "the screen is on the real phone"
+    expect: "Does the strip at the top of the Phone screen show the line's name alone, with no \"connecting…\"?"
+
+  - do: "Read the extension of the line chosen on the iPhone and type it"
+    by: person
+    why: "the extension is on the phone's screen"
+    ask: "Extension of the line chosen on the phone"
+    save: phoneExtension
+
+  - do: "Open Hero on {{target.tenant}} in the browser window"
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.heroUrl}}"
+
+  - do: "Sign in in the browser window, as the caller and not as the phone's user, if the window shows the Curve sign-in page"
+    by: person
+    why: "the sign-in sends a code to the tester's own mailbox"
+    expect: "Does the window show Hero's schedule, past the sign-in page?"
+
+  - do: "Get the browser window ready to measure call sound"
+    by: script
+    snippet: suntory.soundProbe
+
+  - do: "Open Suntory in the same window"
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: "Read the phone seats that the seat picker offers"
+    by: script
+    snippet: suntory.listSeats
+    save: seats
+
+  - do: "Choose a seat to call from, other than the phone's own line"
+    by: person
+    why: "only the tester knows which seat is free to use"
+    ask: "The seat picker offers: {{seats.names}}. Type the seat to call from"
+    save: seat
+
+  - do: "Take the seat \"{{seat}}\" and wait until the phone panel reads Ready"
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seat}}"
+
+  - do: "With Curve Mobile open in front, switch Airplane Mode on, and check that Wi-Fi is off too. Wait 45 seconds by the clock, then switch Airplane Mode off. Check that the VPN is connected again, return to Curve Mobile, then wait 60 seconds and touch nothing"
+    by: person
+    why: "the screen is on the real phone"
+    expect: "Is the iPhone back online on the VPN, with Curve Mobile in front?"
+
+  - do: "First call: call extension {{phoneExtension}} from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Answer the call on the iPhone"
+    by: person
+    why: "a hand answers the real phone"
+    expect: "Did the iPhone ring, and does the call show a running timer?"
+
+  - do: "Check that Suntory's call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: "active"
+    save: firstCall
+
+  - do: "Hold the iPhone to your ear and listen. Then count aloud into it, and keep counting until the next step has finished"
+    by: person
+    why: "needs ears on a real phone"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear the beeping test tone from Suntory in the iPhone?"
+
+  - do: "While you keep counting, measure that Suntory hears your voice and sends the tone"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      seconds: 8
+      inbound: "sound"
+      outbound: "sound"
+    save: firstSound
+
+  - do: "Hang up from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Second call: call extension {{phoneExtension}} from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Answer the second call on the iPhone"
+    by: person
+    why: "a hand answers the real phone"
+    expect: "Did the iPhone ring, and does the call show a running timer?"
+
+  - do: "Check that Suntory's call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: "active"
+    save: secondCall
+
+  - do: "Hold the iPhone to your ear and listen. Then count aloud into it, and keep counting until the next step has finished"
+    by: person
+    why: "needs ears on a real phone"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear the beeping test tone from Suntory in the iPhone before the stall?"
+
+  - do: "While you keep counting, measure sound both ways before the stall"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      seconds: 8
+      inbound: "sound"
+      outbound: "sound"
+    save: secondSoundBefore
+
+  - do: "With the call still up, switch Airplane Mode on, and check that Wi-Fi is off too. Wait 45 seconds by the clock, then switch Airplane Mode off. Check that the VPN is connected again, then watch and listen for 60 seconds"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Within 60 seconds of the VPN's return, does the beeping tone come back in the iPhone, or does the call end by itself?"
+
+  - do: "Read what Suntory's phone panel shows after the stall"
+    by: script
+    snippet: suntory.readPhonePanel
+    save: afterStall
+
+  - do: "Write down which of the two happened. If the call is still up, count aloud into the iPhone and listen for the tone"
+    by: person
+    why: "needs ears on a real phone"
+    ask: "Type: sound returned, or: call ended by itself (add anything odd you heard)"
+    save: stallOutcome
+
+  - do: "Hang up from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Close Curve Mobile: swipe it away in the app switcher. Read the clock and type the time"
+    by: person
+    why: "the screen is on the real phone"
+    ask: "Time the app was closed"
+    save: closedSince
+
+  - do: "Leave Curve Mobile closed for at least 15 minutes, counted from {{closedSince}}. Do not open it"
+    by: person
+    why: "the wait happens on the phone"
+    expect: "Have at least 15 minutes passed with Curve Mobile closed the whole time?"
+
+  - do: "Third call: call extension {{phoneExtension}} from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{phoneExtension}}"
+
+  - do: "Answer the call on the iPhone"
+    by: person
+    why: "a hand answers the real phone"
+    expect: "Did the iPhone ring, and does the call connect?"
+
+  - do: "Check that Suntory's call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: "active"
+    save: thirdCall
+
+  - do: "Hold the iPhone to your ear and listen. Then count aloud into it, and keep counting until the next step has finished"
+    by: person
+    why: "needs ears on a real phone"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear the beeping test tone from Suntory in the iPhone?"
+
+  - do: "While you keep counting, measure that Suntory hears your voice and sends the tone"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      seconds: 8
+      inbound: "sound"
+      outbound: "sound"
+    save: thirdSound
+
+  - do: "Hang up from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Unlock the iPhone if needed and open Curve Mobile, passing the app lock if the app asks"
+    by: person
+    why: "needs the tester's fingerprint, face or PIN"
+    expect: "Does the app open signed in, with no sign-in screen?"
+
+  - do: "Give the seat back"
+    by: script
+    snippet: suntory.leaveSeat
