@@ -1,0 +1,127 @@
+name: One Suntory seat calls the other, and each side sends and hears sound
+tags: [phone, suntory, call, trial]
+tools: [sound]
+needs:
+  browser: 1
+steps:
+  - do: Open Hero in the caller's window
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.heroUrl}}"
+
+  - do: Sign in in the caller's window if the window shows the Curve sign-in page
+    by: person
+    why: the sign-in sends a code to the tester's own mailbox
+    expect: Does the caller's window show Hero's schedule, past the sign-in page?
+
+  - do: Get the caller's window ready to measure sound
+    by: script
+    snippet: suntory.soundProbe
+
+  - do: Open Suntory in the caller's window
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: Take seat 1001 in the caller's window and wait for Ready
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "1001"
+
+  - do: Open a second, blank window (the answering window) and copy the caller's sign-in into it
+    by: script
+    snippet: web.copySignIn
+    with:
+      from: main
+      as: callee
+
+  - do: Open Hero in the answering window
+    by: script
+    snippet: web.open
+    with:
+      as: callee
+      url: "{{target.heroUrl}}"
+
+  - do: Sign in in the answering window if the window shows the Curve sign-in page
+    by: person
+    why: the sign-in sends a code to the tester's own mailbox
+    expect: Does the answering window show Hero's schedule, past the sign-in page?
+
+  - do: Get the answering window ready to measure sound
+    by: script
+    snippet: suntory.soundProbe
+    with:
+      as: callee
+
+  - do: Open Suntory in the answering window
+    by: script
+    snippet: suntory.open
+    with:
+      as: callee
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: Take seat 1000 in the answering window and wait for Ready
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      as: callee
+      seat: "1000"
+
+  - do: Call extension 1000 from the caller's window
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "1000"
+
+  - do: Answer the call in the answering window
+    by: script
+    snippet: suntory.answer
+    with:
+      as: callee
+
+  - do: Check that the caller's call reads active
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: active
+
+  - do: Check that the answering window's call reads active
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      as: callee
+      state: active
+
+  - do: Measure the call's sound in the caller's window
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      inbound: sound
+      outbound: sound
+    save: callerSound
+
+  - do: Measure the call's sound in the answering window
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      as: callee
+      inbound: sound
+      outbound: sound
+    save: calleeSound
+
+  - do: Hang up from the caller's window
+    by: script
+    snippet: suntory.hangUp
+
+  - do: Give seat 1000 back
+    by: script
+    snippet: suntory.leaveSeat
+    with:
+      as: callee
+
+  - do: Give seat 1001 back
+    by: script
+    snippet: suntory.leaveSeat
