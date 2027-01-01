@@ -1,0 +1,344 @@
+name: "On a real iPhone, a Curve Mobile call carries sound both ways after hold and resume, and each keypad press plays one tone that reaches Suntory"
+tags: [phone, mobile, suntory, call, ios, real-phone]
+needs:
+  browser: 1
+  mobile: 1
+covers: [PHONE-368, PHONE-394, 368-M1, 394-M1]
+steps:
+  - do: "Open Hero on {{target.tenant}}"
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.heroUrl}}"
+
+  - do: "Sign in if the browser window that alice opened shows the Curve sign-in page"
+    by: person
+    why: "the sign-in sends a code to the tester's own mailbox"
+    expect: "Does that window show Hero, signed in?"
+
+  - do: "Get the window ready to measure call sound"
+    by: script
+    snippet: suntory.soundProbe
+
+  - do: "Open Suntory in the same window"
+    by: script
+    snippet: suntory.open
+    with:
+      suntoryUrl: "{{target.suntoryUrl}}"
+
+  - do: "Read the phone seats that the seat picker offers"
+    by: script
+    snippet: suntory.listSeats
+    save: seats
+
+  - do: "Choose the Suntory seat for the far end, which must be a different line from the phone's line"
+    by: person
+    why: "only the tester knows which seat is free to use"
+    ask: "The seat picker offers: {{seats.names}}. Type the seat that Suntory should use"
+    save: seatChoice
+
+  - do: "Take the seat \"{{seatChoice}}\" in Suntory and wait until the phone panel reads Ready"
+    by: script
+    snippet: suntory.takeSeat
+    with:
+      seat: "{{seatChoice}}"
+    save: suntorySeat
+
+  - do: "Type the extension of the Suntory seat \"{{suntorySeat.name}}\""
+    by: person
+    why: "only the tester can tell which extension rings that seat"
+    ask: "Extension that rings the Suntory seat"
+    save: suntoryExtension
+
+  - do: "Set up the sound of the computer. Suntory in alice's window sends a beep as its voice, and plays the phone's sound through the computer. Wear a headset on the computer, or keep the computer's volume low and the phone away from it"
+    by: person
+    why: "only the tester can set the computer's sound"
+    expect: "Can you hear the computer's sound, and tell it apart from the phone's sound?"
+
+  - do: "In TestFlight on the iPhone, install the Curve Mobile QA build that was made for {{target.tenant}}"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does TestFlight show that build as installed?"
+
+  - do: "Sign out of Curve Mobile on every other device that is signed in with the test user"
+    by: person
+    why: "only the tester knows which devices hold the sign-in"
+    expect: "Is the iPhone the only device left signed in with the test user?"
+
+  - do: "Open Curve Mobile. Sign in with the test user, using {{target.tenant}}us0 as the Practice ID, and choose that user's own line (the app can start on None). Allow notifications and the microphone when the app asks"
+    by: person
+    why: "the sign-in needs the tester's own login"
+    expect: "Is the app signed in with your own line chosen?"
+
+  - do: "Type the extension of the line that Curve Mobile has chosen"
+    by: person
+    why: "the extension is on the phone's screen"
+    ask: "Extension of the iPhone's line"
+    save: iphoneExtension
+
+  - do: "On the iPhone, turn on Settings > Accessibility > Touch > Prevent Lock to End Call"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Is Prevent Lock to End Call on?"
+
+  - do: "In Curve Mobile dial {{suntoryExtension}} and press Call"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the iPhone show the call screen for the outgoing call?"
+
+  - do: "Answer the first call in Suntory"
+    by: script
+    snippet: suntory.answer
+    with:
+      timeoutMs: 60000
+
+  - do: "Check that Suntory's first call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: "active"
+
+  - do: "Placed call: listen on the iPhone and speak into it before any hold"
+    by: person
+    why: "needs a voice and ears"
+    say: "Testing before the hold, one, two, three."
+    expect: "Do you hear the beep on the iPhone, and your words from the computer?"
+
+  - do: "Placed call: tap Hold on the call screen"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the call screen read On hold with a timer that counts?"
+
+  - do: "Placed call: wait 5 seconds, then speak into the iPhone and listen to the computer"
+    by: person
+    why: "needs a voice and ears"
+    say: "You should not hear this, the call is on hold."
+    expect: "Do your words stay off the computer while the call is on hold?"
+
+  - do: "Placed call: tap Hold again to resume"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Has On hold gone, with the call timer running again?"
+
+  - do: "Placed call: listen on the iPhone"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Do you hear Suntory's beep on the iPhone again?"
+
+  - do: "Placed call: speak into the iPhone and listen to the computer. Keep counting aloud until the sound measurement in the next step has finished"
+    by: person
+    why: "needs a voice and ears"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear your words from the computer?"
+
+  - do: "Placed call: measure that Suntory sends and hears sound"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      inbound: "sound"
+      outbound: "sound"
+    save: placedSound
+
+  - do: "Hang up the first call from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Keep Curve Mobile open in front on the iPhone"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Is Curve Mobile on the screen, with no call up?"
+
+  - do: "Call the iPhone from Suntory"
+    by: script
+    snippet: suntory.call
+    with:
+      destination: "{{iphoneExtension}}"
+
+  - do: "Tap Accept on the banner on the iPhone"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Did the banner appear, and does the call timer run after Accept?"
+
+  - do: "Check that Suntory's second call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: "active"
+
+  - do: "Answered call: tap Hold on the call screen"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the call screen read On hold with a timer that counts?"
+
+  - do: "Answered call: wait 5 seconds, then speak into the iPhone and listen to the computer"
+    by: person
+    why: "needs a voice and ears"
+    say: "You should not hear this, the call is on hold."
+    expect: "Do your words stay off the computer while the call is on hold?"
+
+  - do: "Answered call: tap Hold again to resume"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Has On hold gone, with the call timer running again?"
+
+  - do: "Answered call: listen on the iPhone"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Do you hear Suntory's beep on the iPhone again?"
+
+  - do: "Answered call: speak into the iPhone and listen to the computer. Keep counting aloud until the sound measurement in the next step has finished"
+    by: person
+    why: "needs a voice and ears"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear your words from the computer?"
+
+  - do: "Answered call: measure that Suntory sends and hears sound"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      inbound: "sound"
+      outbound: "sound"
+    save: answeredSound
+
+  - do: "Hang up the second call from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "In Curve Mobile dial {{suntoryExtension}} and press Call for the Speaker check"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the iPhone show the call screen for the outgoing call?"
+
+  - do: "Answer the third call in Suntory"
+    by: script
+    snippet: suntory.answer
+    with:
+      timeoutMs: 60000
+
+  - do: "Check that Suntory's third call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: "active"
+
+  - do: "Speaker call: tap Speaker on the call screen"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Do you hear the beep from the iPhone's loudspeaker?"
+
+  - do: "Speaker call: tap Hold"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the call screen read On hold with a timer that counts?"
+
+  - do: "Speaker call: wait 5 seconds, then tap Hold again to resume"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Has On hold gone, with the call timer running again?"
+
+  - do: "Speaker call: listen to where the beep plays"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Does the beep come back on the loudspeaker?"
+
+  - do: "Speaker call: look at the audio route button"
+    by: person
+    why: "needs eyes on a real phone"
+    expect: "Does the button still show Speaker?"
+
+  - do: "Speaker call: speak into the iPhone and listen to the computer. Keep counting aloud until the sound measurement in the next step has finished"
+    by: person
+    why: "needs a voice and ears"
+    say: "One, two, three, four, five, six, seven, eight, nine, ten."
+    expect: "Do you hear your words from the computer?"
+
+  - do: "Speaker call: measure that Suntory sends and hears sound"
+    by: script
+    snippet: suntory.soundLevel
+    with:
+      inbound: "sound"
+      outbound: "sound"
+    save: speakerSound
+
+  - do: "Hang up the third call from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "In Curve Mobile dial {{suntoryExtension}} and press Call for the keypad check"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the iPhone show the call screen for the outgoing call?"
+
+  - do: "Answer the fourth call in Suntory"
+    by: script
+    snippet: suntory.answer
+    with:
+      timeoutMs: 60000
+
+  - do: "Check that Suntory's fourth call reads active"
+    by: script
+    snippet: suntory.waitForCallState
+    with:
+      state: "active"
+
+  - do: "Mute Suntory, so that the beep does not cover the key tones"
+    by: script
+    snippet: suntory.mute
+
+  - do: "Listen on the iPhone"
+    by: person
+    why: "needs ears on a real phone"
+    expect: "Has the beep stopped on the iPhone?"
+
+  - do: "Lock the iPhone with the side button, then wake its screen"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Does the lock screen show the call, with its timer still running?"
+
+  - do: "Open the keypad on the lock-screen call screen. Press 1, 2, 3, one second apart, and listen to the iPhone"
+    by: person
+    why: "only a person can count the tones"
+    expect: "Did the iPhone play exactly one tone for each of the three presses?"
+
+  - do: "Think back to the computer's sound during the presses of 1, 2, 3"
+    by: person
+    why: "only a person can count the tones at the far end"
+    expect: "Did the computer play three tones, one for each of 1, 2 and 3?"
+
+  - do: "On the same keypad, press 4, 5, 6, 7 as fast as you can, and listen to the iPhone"
+    by: person
+    why: "only a person can count the tones"
+    expect: "Did the iPhone play exactly one tone for each of the four fast presses, never two?"
+
+  - do: "Think back to the computer's sound during the presses of 4, 5, 6, 7"
+    by: person
+    why: "only a person can count the tones at the far end"
+    expect: "Did the computer play four tones, one for each of 4, 5, 6 and 7?"
+
+  - do: "Leave the lock-screen call screen: tap the Curve Mobile button (or More > Open app), enter the passcode, and return to the call screen"
+    by: person
+    why: "needs hands on a real phone"
+    expect: "Is Curve Mobile's call screen open with the call still up?"
+
+  - do: "Open the app's in-call keypad and press 8, 9, one second apart, while you listen to the iPhone"
+    by: person
+    why: "only a person can hear the app's tone"
+    expect: "Did the iPhone play the app's tone once for each of the two presses?"
+
+  - do: "Look at the tones line on the call screen"
+    by: person
+    why: "needs eyes on a real phone"
+    expect: "Does the tones line read 89?"
+
+  - do: "Think back to the computer's sound during the presses of 8 and 9"
+    by: person
+    why: "only a person can count the tones at the far end"
+    expect: "Did the computer play two tones, one for 8 and one for 9?"
+
+  - do: "Hang up the fourth call from Suntory"
+    by: script
+    snippet: suntory.hangUp
+
+  - do: "Give the Suntory seat back"
+    by: script
+    snippet: suntory.leaveSeat
