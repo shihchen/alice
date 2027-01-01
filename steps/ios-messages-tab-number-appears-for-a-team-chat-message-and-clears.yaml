@@ -1,0 +1,64 @@
+name: On the iOS Simulator, the Curve Mobile Messages tab shows a number for an unread team chat message and clears it once the chat is read
+tags: [mobile, ios, sandbox-only]
+needs:
+  browser: 1
+  mobile: 1
+covers: [day-da33cbf6, MOBILE-331, MOBILE-332]
+steps:
+  - do: "Confirm how the app on the iOS Simulator was brought up for {{target.tenant}}, a local stack or a sandbox QA instance and never a live tenant. On the local stack, use flossie's ios-local recipe from a flossie master that holds commit 95f54bc or newer, and run the recipe again if the checkout was updated after the last run. An older flossie starts the mobile BFF without the address of Cardhu, the staff chat service"
+    by: person
+    why: "the tester knows which lane is running"
+    expect: "Was the app brought up by ios-local with flossie commit 95f54bc or newer, or by ios-qa-sandbox on a sandbox QA instance?"
+
+  - do: "On the iOS Simulator, open Curve Mobile and sign in as the first user if the sign-in screen shows, for example acceptance.tester.cd"
+    by: explorer
+    then: [person]
+    expect: "Does Curve Mobile show a Messages tab in its bottom bar?"
+
+  - do: "Open the Messages tab and open every unread chat, going back after each one. If the screen shows Patients and Team, do this in both. Then open the Schedule tab"
+    by: explorer
+    then: [person]
+
+  - do: "Look at the Messages tab in the bottom bar while Schedule is open"
+    by: person
+    why: "a person's look is the only iOS proof of the tab's number"
+    expect: "Is the Messages tab without any number?"
+
+  - do: "Open Suntory in the browser window"
+    by: script
+    snippet: web.open
+    with:
+      url: "{{target.suntoryUrl}}"
+
+  - do: "In the browser window, sign in to Suntory as a second staff user of the same practice, a different user from the one on the Simulator"
+    by: person
+    why: "the sign-in needs the second user's password or emailed code"
+    expect: "Is Suntory open and signed in as the second user?"
+
+  - do: "In Suntory, open Messages and its Team chat, open or start a one-to-one chat with the first user, and send the message: Messages tab number check"
+    by: explorer
+    then: [person]
+    expect: "Does the sent message show in the chat in Suntory?"
+
+  - do: "On the Simulator, go to the home screen without swiping the app away, then open Curve Mobile again and pass the app lock if the app asks. Do not open Messages. The Simulator gets no chat push, and the app reads the chats again when it returns to the front"
+    by: explorer
+    then: [person]
+
+  - do: "Look at the Messages tab in the bottom bar before opening it"
+    by: person
+    why: "a person's look is the only iOS proof of the tab's number"
+    expect: "Does the Messages tab show a number?"
+
+  - do: "Open Messages, choose Team if the screen shows Patients and Team, and open the chat from the second user"
+    by: explorer
+    then: [person]
+    expect: "Does the chat show the message Messages tab number check?"
+
+  - do: "Go back from the chat to the chat list"
+    by: explorer
+    then: [person]
+
+  - do: "Look at the Messages tab in the bottom bar again"
+    by: person
+    why: "a person's look is the only iOS proof of the tab's number"
+    expect: "Is the number gone from the Messages tab?"
