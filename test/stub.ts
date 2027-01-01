@@ -13,7 +13,7 @@ export interface Seen {
   body: any;
 }
 
-type Answer = { status?: number; json?: unknown; html?: string };
+type Answer = { afterMs?: number; status?: number; json?: unknown; html?: string };
 
 export class Stub {
   readonly seen: Seen[] = [];
@@ -28,8 +28,10 @@ export class Stub {
         const seen: Seen = { method: req.method!, path: req.url!, body: raw === '' ? undefined : JSON.parse(raw) };
         stub.seen.push(seen);
         const a = answer(seen);
+        setTimeout(() => {
         res.writeHead(a.status ?? 200, { 'content-type': a.html === undefined ? 'application/json' : 'text/html; charset=utf-8' });
         res.end(a.html === undefined ? JSON.stringify(a.json ?? {}) : `<!doctype html><body>${a.html}</body>`);
+        }, a.afterMs ?? 0);
       });
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

@@ -25,7 +25,9 @@ describe('Phones entry snippets', () => {
   it('finds the Phones entry in the overflow menu, and no hidden Phones tile', async () => {
     await reload();
     expect((await run('suntory.findPhonesEntry')).value).toEqual({ inBar: true, inMenu: true, shown: true });
-    expect((await run('apps.findPhones')).value.shown).toBe(false);
-    await expect(run('apps.openPhones')).rejects.toThrow('shows no Phones tile');
+    expect((await run('apps.findPhones', { timeoutMs: 1_000 })).value.shown).toBe(false);
+    await expect(run('apps.openPhones', { timeoutMs: 1_000 })).rejects.toThrow('shows no Phones tile');
+    await (await session.page()).evaluate('window.phonesTile = true; over.innerHTML = ""');
+    expect((await run('apps.openPhones')).value.url).toBe(`${stub.url}/portal`);
   }, 25_000);
 });

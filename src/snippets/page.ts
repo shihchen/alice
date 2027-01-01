@@ -1,4 +1,4 @@
-import type { Locator, Page } from 'playwright';
+import type { Locator, Page, Response } from 'playwright';
 import { pageName, type SnippetContext } from './registry.js';
 
 export const at = (page: Page, id: string): Locator => page.locator(`[data-testid="${id}"]`);
@@ -33,6 +33,27 @@ export async function firstShown(locators: Locator[], timeoutMs: number): Promis
     return undefined;
   }, (l) => l !== undefined, timeoutMs, 100);
   return got.last;
+}
+
+// An answer from an earlier press can still be on the page, so an old one counts again only after the server replied to this press.
+export async function answerTo(page: Page, press: () => Promise<void>, answers: Record<string, () => Promise<boolean>>, timeoutMs: number): Promise<string> {
+  const old = new Set<string>();
+  for (const [name, seen] of Object.entries(answers)) if (await seen()) old.add(name);
+  let repliedAt = 0;
+  const onResponse = (r: Response) => {
+    if (r.request().method() === 'POST') repliedAt = Date.now();
+  };
+  page.on('response', onResponse);
+  try {
+    await press();
+    const got = await until(async () => {
+      for (const [name, seen] of Object.entries(answers)) if ((await seen()) && (!old.has(name) || (repliedAt > 0 && Date.now() - repliedAt > 1_000))) return name;
+      return '';
+    }, (v) => v !== '', timeoutMs, 100);
+    return got.last;
+  } finally {
+    page.off('response', onResponse);
+  }
 }
 
 export const gone = (locator: Locator, timeoutMs: number): Promise<boolean> =>

@@ -21,12 +21,13 @@ const PAGE = `
       over.querySelector('.mat-select-trigger').onclick = () => {
         const p = document.getElementById('panel');
         p.innerHTML = '<div class="mat-select-panel">' + Object.keys(rows).map((c) => '<mat-option style="display:block" aria-selected="' + chosen.includes(c) + '">' + c + '</mat-option>').join('') + '</div>';
-        p.querySelectorAll('mat-option').forEach((o) => (o.onclick = () => { const on = o.getAttribute('aria-selected') !== 'true'; o.setAttribute('aria-selected', on); chosen = on ? [...chosen, o.textContent] : chosen.filter((c) => c !== o.textContent); setTimeout(table, 300); }));
+        p.querySelectorAll('mat-option').forEach((o) => (o.onclick = () => { const on = o.getAttribute('aria-selected') !== 'true'; o.setAttribute('aria-selected', on); chosen = on ? [...chosen, o.textContent] : chosen.filter((c) => c !== o.textContent); fetch('/slow').then(table); }));
       };
       over.querySelector('.mat-raised-button').onclick = () => { document.title = 'saved ' + [...ticked].sort().join(','); over.innerHTML = ''; };
     };
     document.querySelector('.logged-in-button').onclick = () => { menu([['North'], ['Mango Voice Call Settings...'], ['Logout...']]); over.querySelectorAll('button')[1].onclick = settings; };
-    dial.onclick = () => { menu([['101 (Front Desk)'], ['Please run call settings', true]]); over.querySelector('button').onclick = () => { document.title = 'called'; over.innerHTML = ''; }; };
+    let asks = 0;
+    dial.onclick = () => { menu(asks-- > 0 ? [['Please run call settings', true]] : [['101 (Front Desk)'], ['Hold', true]]); over.querySelector('button').onclick = () => { document.title = 'called'; over.innerHTML = ''; }; };
     document.onkeydown = (e) => { if (e.key !== 'Escape') return; const p = document.getElementById('panel'); if (p && p.innerHTML) p.innerHTML = ''; else over.innerHTML = ''; };
     const pop = (status) => { over.innerHTML = '<call-pop-dialog><div class="call"><div class="name"><a href="#">Maria Lopez <i>open_in_new</i></a></div><div class="number">(555) 010-0123</div><div class="status"><i>ring_volume</i> ' + status + '</div><div class="contact-tag">Patient</div></div></call-pop-dialog>'; };
   </script>`;
@@ -43,7 +44,7 @@ const reload = async () => {
 };
 
 beforeAll(async () => {
-  stub = await Stub.start(() => ({ html: PAGE }));
+  stub = await Stub.start((r) => (r.path === '/slow' ? { json: {}, afterMs: 2_500 } : { html: PAGE }));
 });
 afterAll(async () => {
   await session.close();
@@ -75,8 +76,13 @@ describe('Mango snippets', () => {
 
   it('reads the phone button\'s menu and presses an item, but not a disabled one', async () => {
     const page = await reload();
-    expect((await run('mango.readPhoneButton', { field: 'work' })).value).toEqual({ items: ['101 (Front Desk)', 'Please run call settings'], awaitingCallSettings: true });
-    await expect(run('mango.callFromButton', { field: 'work', item: 'Please run' })).rejects.toThrow('as disabled');
+    expect((await run('mango.readPhoneButton', { field: 'work' })).value).toEqual({ items: ['101 (Front Desk)', 'Hold'], awaitingCallSettings: false });
+    await page.evaluate('asks = 2');
+    expect((await run('mango.readPhoneButton', { field: 'work' })).value.awaitingCallSettings).toBe(false);
+    await page.evaluate('asks = 9');
+    expect((await run('mango.readPhoneButton', { field: 'work', timeoutMs: 0 })).value.awaitingCallSettings).toBe(true);
+    await page.evaluate('asks = 0');
+    await expect(run('mango.callFromButton', { field: 'work', item: 'Hold', timeoutMs: 300 })).rejects.toThrow('as disabled');
     await run('mango.callFromButton', { field: 'work', item: 101 });
     expect(await page.title()).toBe('called');
     await expect(run('mango.readPhoneButton', { field: 'fax' })).rejects.toThrow('home, work or cell');

@@ -1,4 +1,5 @@
 import type { Session } from '../session.js';
+import { redactOutput } from '../redact.js';
 import { deviceOf } from './adb.js';
 import { snippet, text, type SnippetContext } from './registry.js';
 import { ms, until, word } from './page.js';
@@ -11,7 +12,18 @@ type Platform = keyof typeof PORTS;
 interface Open {
   server: string;
   id: string;
+  device: string;
   platform: Platform;
+}
+
+// A failed step stops the run before mobile.closeSession, and a session left open later stops the next one's Appium helper on the phone.
+function closeWith(session: Session, mine: Map<string, Open>): void {
+  const close = session.close.bind(session);
+  session.close = async () => {
+    await Promise.all([...mine.values()].map((o) => call(o.server, 'DELETE', `/session/${o.id}`, undefined, 10_000).catch(() => undefined)));
+    mine.clear();
+    await close();
+  };
 }
 
 const sessions = new WeakMap<Session, Map<string, Open>>();
@@ -36,24 +48,30 @@ function openOf(ctx: SnippetContext, args: Record<string, unknown>): Open {
   return open;
 }
 
-const act = (o: Open, method: string, path: string, body?: unknown) => call(o.server, method, `/session/${o.id}${path}`, body);
+// Appium's own messages can name the phone, and a device id stays out of the run log.
+const nameless = (device: string) => (e: Error) => {
+  e.message = e.message.split(device).join('[phone]');
+  throw e;
+};
+
+const act = (o: Open, method: string, path: string, body?: unknown) => call(o.server, method, `/session/${o.id}${path}`, body).catch(nameless(o.device));
 const quoted = (s: string) => JSON.stringify(s);
 
 // AndroidPlatform.cs and IosPlatform.cs ByTestId: a React Native test id is a resource id on Android and the accessibility id on iOS.
-function locatorOf(o: Open, args: Record<string, unknown>): { using: string; value: string; label: string } {
-  const named = ['id', 'testId', 'text'].filter((k) => args[k] !== undefined);
-  if (named.length !== 1) throw new Error('the step needs one of "id" (accessibility id), "testId" or "text" under "with"');
+function locatorOf(o: Open, args: Record<string, unknown>, keys: string[]): { using: string; value: string; label: string } {
+  const named = keys.filter((k) => args[k] !== undefined);
+  if (named.length !== 1) throw new Error(`the step needs one of ${keys.map((k) => `"${k}"`).join(', ')} under "with"`);
   const key = named[0];
   const value = word(args, key);
   const label = `${key === 'id' ? 'accessibility id' : key === 'testId' ? 'test id' : 'text'} "${value}"`;
   if (key === 'id' || (key === 'testId' && o.platform === 'ios')) return { using: 'accessibility id', value, label };
   if (key === 'testId') return { using: '-android uiautomator', value: `new UiSelector().resourceId(${quoted(value)})`, label };
   if (o.platform === 'android') return { using: '-android uiautomator', value: `new UiSelector().textContains(${quoted(value)})`, label };
-  return { using: '-ios predicate string', value: `label CONTAINS ${quoted(value)} OR value CONTAINS ${quoted(value)}`, label };
+  return { using: '-ios predicate string', value: `visible == 1 AND (label CONTAINS ${quoted(value)} OR value CONTAINS ${quoted(value)})`, label };
 }
 
-async function find(o: Open, args: Record<string, unknown>, timeoutMs: number): Promise<string> {
-  const { using, value, label } = locatorOf(o, args);
+async function find(o: Open, args: Record<string, unknown>, timeoutMs: number, keys = ['id', 'testId']): Promise<string> {
+  const { using, value, label } = locatorOf(o, args, keys);
   const got = await until(
     () => act(o, 'POST', '/elements', { using, value }) as Promise<Array<Record<string, string>>>,
     (all) => all.length > 0,
@@ -66,23 +84,24 @@ async function find(o: Open, args: Record<string, unknown>, timeoutMs: number): 
 
 snippet(
   'mobile.openSession',
-  'Connect to a phone through an Appium server that is already running, and open the app with its data kept. with: app (the app id), phone (phone1), device ({{target.phone1.id}}), kind ({{target.phone1.kind}}), server (http://127.0.0.1), port (4723 for Android, 4743 for an iOS Simulator; required for a real iPhone), wdaPort, mjpegPort (8102 and 9102 for an iOS Simulator), capabilities (more Appium settings). saves: platform, port. unproven',
+  'Connect to a phone through an Appium server that is already running, and open the app with its data kept. with: app (the app id), phone (phone1), device ({{target.phone1.id}}), kind ({{target.phone1.kind}}), server (http://127.0.0.1), port (4723 for Android, 4743 for an iOS Simulator; required for an iPhone that is no Simulator), wdaPort, mjpegPort (8102 and 9102 for an iOS Simulator), capabilities (more Appium settings). saves: platform, port. unproven',
   async (ctx, args) => {
     const name = phoneName(args);
     const kind = kindOf(ctx, args);
     const platform: Platform | undefined = /android/i.test(kind) ? 'android' : /ios|iphone/i.test(kind) ? 'ios' : undefined;
     if (!platform) throw new Error(`"kind" must name Android or iPhone; it reads "${kind || 'nothing'}"`);
-    const realIphone = /real iphone/i.test(kind);
+    const realIphone = platform === 'ios' && !/simulator/i.test(kind);
     // The Simulator's ports belong to the Simulator's Appium, which a real iPhone would take over.
-    if (realIphone && args.port === undefined) throw new Error('a real iPhone needs its own "port" and "wdaPort" under "with"');
+    if (realIphone && args.port === undefined) throw new Error('a real iPhone needs its own "port" under "with"');
     const phone = (ctx.vars.target as Record<string, { id?: string }> | undefined)?.[name];
+    if (args.device === undefined && !phone?.id) throw new Error(`the target bar names no ${name}; fill it in, or give "device" under "with"`);
     const device = deviceOf(ctx, { device: args.device ?? phone?.id });
     const port = ms(args, PORTS[platform].appium, 'port');
     const server = `${(args.server === undefined ? 'http://127.0.0.1' : text(args, 'server')).replace(/\/$/, '')}:${port}`;
     const app = text(args, 'app');
     const caps: Record<string, unknown> =
       platform === 'android'
-        ? { platformName: 'Android', 'appium:automationName': 'UiAutomator2', 'appium:udid': device, 'appium:appPackage': app, 'appium:appWaitActivity': '*', 'appium:autoGrantPermissions': true, 'appium:disableWindowAnimation': true }
+        ? { platformName: 'Android', 'appium:automationName': 'UiAutomator2', 'appium:udid': device, 'appium:appPackage': app, 'appium:autoLaunch': false, 'appium:autoGrantPermissions': true, 'appium:disableWindowAnimation': true }
         : { platformName: 'iOS', 'appium:automationName': 'XCUITest', 'appium:udid': device, 'appium:bundleId': app, 'appium:autoAcceptAlerts': true };
     if (platform === 'ios') {
       const wda = args.wdaPort ?? (realIphone ? undefined : PORTS.ios.wda);
@@ -97,19 +116,24 @@ snippet(
     const old = mine.get(name);
     if (old) await act(old, 'DELETE', '').catch(() => undefined);
     mine.delete(name);
-    const made = await call(server, 'POST', '/session', { capabilities: { alwaysMatch: caps, firstMatch: [{}] } }, 240_000);
+    const made = await call(server, 'POST', '/session', { capabilities: { alwaysMatch: caps, firstMatch: [{}] } }, 240_000).catch(nameless(device));
     if (typeof made?.sessionId !== 'string') throw new Error('Appium opened no session and gave no reason');
-    const open: Open = { server, id: made.sessionId, platform };
+    const open: Open = { server, id: made.sessionId, device, platform };
+    if (!sessions.has(ctx.session)) closeWith(ctx.session, mine);
     sessions.set(ctx.session, mine.set(name, open));
     // AndroidPlatform.cs Options: a running call timer never lets the screen go idle, and each action would wait ten seconds for it.
-    if (platform === 'android') await act(open, 'POST', '/appium/settings', { settings: { waitForIdleTimeout: 300 } });
+    if (platform === 'android') {
+      await act(open, 'POST', '/appium/settings', { settings: { waitForIdleTimeout: 300 } });
+      // With noReset the driver leaves an app that already runs in the background there.
+      await act(open, 'POST', '/execute/sync', { script: 'mobile: activateApp', args: [{ appId: app }] });
+    }
     return { value: { platform, port } };
   },
 );
 
 snippet('mobile.tap', 'Tap one element on the phone. with: id (accessibility id), testId or text, phone (phone1), timeoutMs (15000). unproven', async (ctx, args) => {
   const o = openOf(ctx, args);
-  await act(o, 'POST', `/element/${await find(o, args, ms(args, 15_000))}/click`, {});
+  await act(o, 'POST', `/element/${await find(o, args, ms(args, 15_000), ['id', 'testId', 'text'])}/click`, {});
 });
 
 snippet('mobile.type', 'Type into one field on the phone. with: id (accessibility id) or testId, value, clear (true), phone (phone1), timeoutMs (15000). unproven', async (ctx, args) => {
@@ -122,12 +146,14 @@ snippet('mobile.type', 'Type into one field on the phone. with: id (accessibilit
 
 snippet('mobile.readText', 'Read the text of one element on the phone. with: id (accessibility id) or testId, phone (phone1), timeoutMs (15000). saves: the text. unproven', async (ctx, args) => {
   const o = openOf(ctx, args);
-  return { value: String((await act(o, 'GET', `/element/${await find(o, args, ms(args, 15_000))}/text`)) ?? '') };
+  const shown = String((await act(o, 'GET', `/element/${await find(o, args, ms(args, 15_000))}/text`)) ?? '');
+  const secrets = ctx.secrets?.().filter((s) => s !== '') ?? [];
+  return { value: redactOutput(shown, (t) => secrets.reduce((left, s) => left.split(s).join('[hidden]'), t)) };
 });
 
 snippet('mobile.waitForText', 'Wait until the phone\'s screen shows a text. with: text, phone (phone1), timeoutMs (30000). unproven', async (ctx, args) => {
   const o = openOf(ctx, args);
-  await find(o, { text: text(args, 'text') }, ms(args, 30_000));
+  await find(o, { text: text(args, 'text') }, ms(args, 30_000), ['text']);
 });
 
 snippet('mobile.closeSession', 'End the Appium session of a phone, at the end of a step file. with: phone (phone1). saves: closed. unproven', async (ctx, args) => {

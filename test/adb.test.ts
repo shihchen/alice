@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, rmSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -39,6 +39,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   for (const d of ['answers', 'exit']) {
+    rmSync(join(root, d), { recursive: true, force: true });
     mkdirSync(join(root, d), { recursive: true });
   }
   writeFileSync(join(root, 'calls'), '');
@@ -56,6 +57,8 @@ describe('adb snippets', () => {
     expect(calls()).toEqual([`-s stub-phone install -r ${apk}`]);
     answer('install -r', 'Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]\n', 1);
     await expect(run('adb.install', { apk })).rejects.toThrow('INSTALL_FAILED_UPDATE_INCOMPATIBLE');
+    answer('install -r', 'Performing Streamed Install\n', 0);
+    await expect(run('adb.install', { apk })).rejects.toThrow('printed no Success');
     await expect(run('adb.install', { apk: '/nowhere.apk' })).rejects.toThrow('does not exist');
     await expect(run('adb.install', { apk }, {})).rejects.toThrow('names no phone');
   });
@@ -66,6 +69,16 @@ describe('adb snippets', () => {
     expect((await run('adb.startApp', { package: APP, seconds: 0 })).value.pid).toBe('4242');
     answer('shell monkey', '** No activities found to run, monkey aborted.\n');
     await expect(run('adb.startApp', { package: APP, seconds: 0 })).rejects.toThrow('is the app installed');
+    answer('shell monkey', "error: device 'stub-phone' not found\n", 1);
+    const e = await run('adb.startApp', { package: APP, seconds: 0 }).catch((x) => x);
+    expect(e.message).toContain("device '[phone]' not found");
+    answer('shell monkey', 'Events injected: 1\n', 0);
+    const crash = run('adb.startApp', { package: APP, seconds: 1 });
+    setTimeout(() => answer('shell pidof', '4243\n'), 700);
+    await expect(crash).rejects.toThrow('restarted within seconds');
+    const stop = run('adb.startApp', { package: APP, seconds: 1 });
+    setTimeout(() => answer('shell pidof', '', 1), 700);
+    await expect(stop).rejects.toThrow('stopped within seconds');
     await expect(run('adb.startApp', { package: 'a.b; reboot' })).rejects.toThrow('must be an app id');
   });
 
@@ -86,7 +99,7 @@ describe('adb snippets', () => {
     answer('shell dumpsys telecom', 'mCalls:\n Entering audio route: AudioRoute[Type=TYPE_SPEAKER, x]\n Entering audio route: AudioRoute[Type=TYPE_BLUETOOTH_SCO, x]\n');
     expect((await run('adb.audioRoute', { route: 'bluetooth' })).value.route).toBe('bluetooth_sco');
     await expect(run('adb.audioRoute', { route: 'earpiece', timeoutMs: 100 })).rejects.toThrow('expects "earpiece"');
-    answer('shell dumpsys telecom', 'mCalls:\n');
+    answer('shell dumpsys telecom', '  mCalls:\n  mCallAudioManager:\n    Historical Events:\n      Entering audio route: AudioRoute[Type=TYPE_SPEAKER, x]\n');
     await expect(run('adb.audioRoute', { timeoutMs: 100 })).rejects.toThrow('no call is up');
   });
 

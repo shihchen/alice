@@ -33,8 +33,19 @@ describe('mobile snippets', () => {
     await run('mobile.tap', { testId: 'dial-call' });
     expect(stub.seen.at(-2)!.body).toEqual({ using: '-android uiautomator', value: 'new UiSelector().resourceId("dial-call")' });
     expect(stub.seen.at(-1)!.path).toBe('/session/s1/element/e1/click');
+    expect(stub.seen.find((s) => s.path.endsWith('/settings'))!.body.settings.waitForIdleTimeout).toBe(300);
+    expect(stub.seen.find((s) => s.path.endsWith('/execute/sync'))!.body).toEqual({ script: 'mobile: activateApp', args: [{ appId: 'com.curvedental.mobile.qa' }] });
+    await expect(run('mobile.openSession', open({ phone: 'phone2', kind: 'Android emulator' }))).rejects.toThrow('names no phone2');
     expect((await run('mobile.closeSession')).value.closed).toBe(true);
+    expect(stub.seen.at(-1)).toMatchObject({ method: 'DELETE', path: '/session/s1' });
     expect((await run('mobile.closeSession')).value.closed).toBe(false);
+  });
+
+  it('ends an open Appium session when alice closes the run', async () => {
+    const session = newSession();
+    await runner(session, ios)('mobile.openSession', open());
+    await session.close();
+    expect(stub.seen.at(-1)).toMatchObject({ method: 'DELETE', path: '/session/s1' });
   });
 
   it('opens an iOS Simulator session on the Simulator\'s ports', async () => {
@@ -59,6 +70,7 @@ describe('mobile snippets', () => {
   it('asks for the ports of a real iPhone, and for a known kind', async () => {
     const run = runner(newSession(), { target: { phone1: { id: 'stub-iphone', kind: 'real iPhone' } } });
     await expect(run('mobile.openSession', { app: 'a.b' })).rejects.toThrow('needs its own "port"');
+    await expect(run('mobile.openSession', { app: 'a.b', kind: 'iPhone' })).rejects.toThrow('needs its own "port"');
     await expect(run('mobile.openSession', { app: 'a.b', kind: 'other' })).rejects.toThrow('must name Android or iPhone');
   });
 

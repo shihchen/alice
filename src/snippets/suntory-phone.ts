@@ -1,6 +1,6 @@
 import type { Locator, Page } from 'playwright';
 import { snippet, text } from './registry.js';
-import { at, firstShown, gone, ms, need, pageOf, shows, until, word } from './page.js';
+import { answerTo, at, firstShown, gone, ms, need, pageOf, shows, until, word } from './page.js';
 
 // SuntoryPhonePanel.cs and SuntoryCallPopPanel.cs hold each test id below under the same name.
 const ID = {
@@ -42,7 +42,11 @@ async function pressEnabled(locator: Locator, what: string, timeoutMs: number): 
 async function setHold(page: Page, wanted: boolean, timeoutMs: number): Promise<boolean> {
   const hold = at(page, ID.hold);
   await need(hold, 5_000, 'the phone panel shows no Hold button, so no call is up');
-  const held = async () => (await firstAttribute(hold, 'aria-pressed')) === 'true';
+  const held = async () => {
+    const pressed = await firstAttribute(hold, 'aria-pressed');
+    if (pressed === null) throw new Error('the Hold button left the phone panel, so the call ended');
+    return pressed === 'true';
+  };
   if ((await held()) === wanted) return false;
   await hold.click();
   const got = await until(held, (v) => v === wanted, timeoutMs);
@@ -57,7 +61,10 @@ snippet('suntory.closeAnnouncements', 'Wait for Suntory\'s frame and close the a
   const pendo = page.locator('._pendo-step-container-styles').getByRole('button', { name: 'Okay, got it!' }); // SuntoryBasePage.cs PendoOkayButton
   const message = page.locator("button:has-text('Okay, got it!')"); // SuntoryAppShell.cs MessageFromCurveOkayButton
   for (let i = 0; i < 4 && (await shows(message, i === 0 ? 2_000 : 1_000)); i++) {
-    await ((await pendo.count()) > 0 ? pendo.first() : message.first()).click();
+    const button = await ((await pendo.count()) > 0 ? pendo.first() : message.first()).elementHandle({ timeout: 2_000 });
+    await button!.click({ timeout: 10_000 });
+    // The dialog fades out, and a second look during the fade would count and press the same button again.
+    await button!.waitForElementState('hidden', { timeout: 10_000 });
     closed++;
   }
   return { value: { closed } };
@@ -162,7 +169,7 @@ snippet('suntory.waitForEndReason', 'Wait until the phone panel reports why the 
 
 const popCards = (page: Page): Locator => page.locator('[data-testid^="cph-call-pop-call-"]'); // SuntoryCallPopPanel.cs AnyCallCard
 
-snippet('suntory.waitForCallPop', 'Wait until Suntory pops a ringing call, and read the card. with: match (one, several or unknown), as, timeoutMs (30000). saves: text, number, match, cards (a count). unproven', async (ctx, args) => {
+snippet('suntory.waitForCallPop', 'Wait until Suntory pops a ringing call, and read the card. with: match (one, several or unknown), as, timeoutMs (30000). saves: text (the whole card, the caller\'s name included), number, match, cards (a count). unproven', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const timeout = ms(args, 30_000);
   const wanted = args.match === undefined ? undefined : text(args, 'match');
@@ -214,12 +221,17 @@ snippet('suntory.openContact', 'Search for a patient in Suntory\'s side panel, a
   const section = panel.locator("[cskSidekickSection='profile']");
   const header = section.locator('mat-expansion-panel-header');
   await need(header, 10_000, 'the side panel shows no profile section');
-  // The panel rebuilds its sections when a person lands, which can undo the first click.
-  for (let i = 0; i < 2; i++) {
-    if ((await header.getAttribute('aria-expanded')) !== 'true') await header.locator('.mat-expansion-indicator').click(); // SidekickPanel.cs ExpandProfilePanel
-    if (await shows(section.locator('.mat-expansion-panel-body'), 5_000)) return;
-  }
-  throw new Error('the profile section did not open after two clicks');
+  const shownId = async () => (await firstText(at(page, 'patient-profile-div').locator('[data-testid="contact-id"]'))).replace(/\D/g, ''); // SidekickPanel.cs GetSidekickProfileId
+  // The panel keeps the earlier person for a moment and rebuilds its sections when the new one lands, so the id decides.
+  const body = section.locator('.mat-expansion-panel-body');
+  const got = await until(async () => {
+    if ((await header.getAttribute('aria-expanded', { timeout: 2_000 }).catch(() => 'true')) !== 'true') {
+      await header.locator('.mat-expansion-indicator').click({ timeout: 2_000 }).catch(() => undefined); // SidekickPanel.cs ExpandProfilePanel
+      await shows(body, 2_000);
+    }
+    return (await body.isVisible()) ? await shownId() : 'closed';
+  }, (v) => v === id, 20_000, 500);
+  if (!got.ok) throw new Error(got.last === 'closed' ? 'the profile section did not open within 20 seconds' : `the side panel's profile never showed person ${id} within 20 seconds`);
 });
 
 snippet('suntory.clickToCall', 'Press the call button beside a patient\'s phone number in Suntory\'s side panel, which places a call. with: field (the number\'s test id, such as cell-phone), as, timeoutMs (15000). unproven', async (ctx, args) => {
@@ -234,9 +246,8 @@ snippet('suntory.sendSeatVerification', 'Press Verify in the open seat picker an
   const page = await pageOf(ctx, args);
   const timeout = ms(args, 30_000);
   await need(at(page, 'cph-seat-picker-verify-button'), timeout, 'the seat picker offers no Verify button'); // SuntoryCallPopPanel.cs SeatPickerVerify
-  await at(page, 'cph-seat-picker-verify-button').click();
   const sent = at(page, 'cph-seat-picker-link-sent'); // SuntoryCallPopPanel.cs SeatPickerLinkSent
   const failed = at(page, 'cph-seat-picker-link-failed'); // SuntoryCallPopPanel.cs SeatPickerLinkFailed
-  const answer = await firstShown([sent, failed], timeout);
-  if (answer !== sent) throw new Error(answer === failed ? `the seat picker says the email failed: ${await firstText(failed)}` : `the seat picker reported no email within ${timeout / 1000} seconds`);
+  const answer = await answerTo(page, () => at(page, 'cph-seat-picker-verify-button').click(), { sent: () => sent.isVisible(), failed: () => failed.isVisible() }, timeout);
+  if (answer !== 'sent') throw new Error(answer === 'failed' ? `the seat picker says the email failed: ${await firstText(failed)}` : `the seat picker reported no email within ${timeout / 1000} seconds`);
 });

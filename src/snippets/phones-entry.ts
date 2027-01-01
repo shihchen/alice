@@ -1,4 +1,4 @@
-import type { Locator, Page } from 'playwright';
+import type { Locator, Page, Request } from 'playwright';
 import { snippet } from './registry.js';
 import { at, exactly, gone, ms, need, pageOf, shows } from './page.js';
 
@@ -23,22 +23,34 @@ async function closeSwitcher(page: Page): Promise<void> {
   await gone(menuOf(page), 5_000);
 }
 
-snippet('apps.findPhones', 'Look for the Phones tile in the app switcher of Chat, Patient Engagement, Forms, Insights, Helm or GRO. with: as, timeoutMs (15000). saves: shown. unproven', async (ctx, args) => {
+snippet('apps.findPhones', 'Look for the Phones tile in the app switcher of Chat, Patient Engagement, Forms, Insights, Helm or GRO. with: as, timeoutMs (30000). saves: shown. unproven', async (ctx, args) => {
   const page = await pageOf(ctx, args);
-  await openSwitcher(page, ms(args, 15_000));
+  const timeout = ms(args, 30_000);
+  await openSwitcher(page, timeout);
   // A hidden tile stays in the page, so only what is visible counts.
-  const shown = await shows(tileOf(page), 5_000);
+  const shown = await shows(tileOf(page), timeout);
   await closeSwitcher(page);
   return { value: { shown } };
 });
 
-snippet('apps.openPhones', 'Press the Phones tile in the app switcher, which opens a new tab. with: as, timeoutMs (15000). saves: url (without its query). unproven', async (ctx, args) => {
+snippet('apps.openPhones', 'Press the Phones tile in the app switcher, which opens a new tab. with: as, timeoutMs (30000). saves: url (the first address the tab asks for, without its query). unproven', async (ctx, args) => {
   const page = await pageOf(ctx, args);
-  await openSwitcher(page, ms(args, 15_000));
-  await need(tileOf(page), 5_000, 'the app switcher shows no Phones tile');
-  const [tab] = await Promise.all([page.context().waitForEvent('page', { timeout: 15_000 }), tileOf(page).first().click()]); // CurveAppSwitcher.cs OpenPhonesTileInNewTabAsync
-  await tab.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => undefined);
-  return { value: { url: tab.url().replace(/[?#].*$/, '') } };
+  const timeout = ms(args, 30_000);
+  await openSwitcher(page, timeout);
+  await need(tileOf(page), timeout, 'the app switcher shows no Phones tile');
+  // The tab can be sent on to a sign-in page, so the tile's own address is the first one that the tab asks for.
+  let first = '';
+  const record = (r: Request) => {
+    if (first === '' && r.isNavigationRequest() && r.url().startsWith('http')) first = r.url();
+  };
+  page.context().on('request', record);
+  try {
+    const [tab] = await Promise.all([page.context().waitForEvent('page', { timeout: 15_000 }), tileOf(page).first().click()]); // CurveAppSwitcher.cs OpenPhonesTileInNewTabAsync
+    await tab.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => undefined);
+    return { value: { url: (first || tab.url()).replace(/[?#].*$/, '') } };
+  } finally {
+    page.context().off('request', record);
+  }
 });
 
 snippet('suntory.findPhonesEntry', 'Look for the Phones entry in Suntory\'s navigation bar and its overflow menu. with: as, timeoutMs (10000). saves: inBar, inMenu, shown. unproven', async (ctx, args) => {

@@ -14,10 +14,12 @@ export async function clearDialogs(page: Page, quietMs = 2_000): Promise<string[
   ];
   const closed: string[] = [];
   let quietSince = Date.now();
-  while (Date.now() - quietSince < quietMs && closed.length < 10) {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline && Date.now() - quietSince < quietMs && closed.length < 10) {
     for (const d of dialogs) {
       if (!(await d.button.first().isVisible())) continue;
-      if (await d.button.first().click({ timeout: 1_000 }).then(() => true, () => false)) closed.push(d.name);
+      if (!(await d.button.first().click({ timeout: 1_000 }).then(() => true, () => false))) continue;
+      closed.push(d.name);
       quietSince = Date.now();
     }
     await sleep(200);
@@ -50,9 +52,9 @@ snippet('hero.signIn', 'Open Hero, sign in through Curve Directory, close the st
   await page.goto(base(text(args, 'heroUrl')));
   await submitCredentials(page, text(args, 'username'), text(args, 'password'));
   const mfa = at(page, 'directory-mfa-page');
-  const landed = await until(async () => ((await mfa.isVisible()) ? 'code' : (await page.locator(`//div[@id='calPane']`).count()) > 0 ? 'hero' : ''), (v) => v !== '', 60_000);
+  const landed = await until(async () => ((await mfa.isVisible()) ? 'code' : (await page.locator(`//div[@id='calPane']`).count()) > 0 ? 'hero' : ''), (v) => v !== '', 30_000);
   if (landed.last === 'code') throw new Error('Curve Directory asks for a 2-factor code; use sso.signIn, sso.requestEmailCode and sso.enterCode in place of hero.signIn');
-  await waitForSchedule(page, 1_000);
+  if (landed.last === '') await waitForSchedule(page, 60_000);
   const closed = await clearDialogs(page);
   const choseClinic = typeof args.clinic === 'string' && args.clinic !== '' ? await chooseClinic(page, args.clinic) : false;
   return { value: { closed, choseClinic } };
@@ -61,8 +63,9 @@ snippet('hero.signIn', 'Open Hero, sign in through Curve Directory, close the st
 snippet('hero.waitForSchedule', 'Wait until Hero shows its schedule with at least three columns. with: as, timeoutMs (60000). saves: columns. unproven', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const timeout = ms(args, 60_000);
+  const deadline = Date.now() + timeout;
   await waitForSchedule(page, timeout);
-  const columns = await until(() => page.locator(`//*[contains(@class,'scheduleColumn')]`).count(), (n) => n > 2, timeout); // ScheduleModule.cs IsScheduleVisible
+  const columns = await until(() => page.locator(`//*[contains(@class,'scheduleColumn')]`).count(), (n) => n > 2, Math.max(0, deadline - Date.now())); // ScheduleModule.cs IsScheduleVisible
   if (!columns.ok) throw new Error(`Hero's schedule shows ${columns.last} column(s) after ${timeout / 1000} seconds; a loaded schedule shows at least 3`);
   return { value: { columns: columns.last } };
 });
@@ -91,7 +94,7 @@ snippet('hero.openPhoneAdministration', 'Open Administration, Practice informati
   return { value: { heading: (await heading.first().innerText()).trim() } };
 });
 
-snippet('hero.readPhoneAdministration', 'Read what the open phone administration page shows. with: as. saves: heading, mangoConfiguration, extensionSection, autoReply (true or false each), extensions (a list). unproven', async (ctx, args) => {
+snippet('hero.readPhoneAdministration', 'Read what the open phone administration page shows. with: as, timeoutMs (30000, the wait for the extension list). saves: heading, mangoConfiguration, extensionSection, autoReply (true or false each), extensions (a list). unproven', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const root = page.locator('mango-voice-administration-page').first();
   // Every section waits on one module read, so an absence means nothing before the heading shows.
@@ -117,6 +120,9 @@ snippet('hero.openPatientProfile', 'Open a patient profile in Hero. with: heroUr
   const page = await pageOf(ctx, args);
   const id = word(args, 'patientId');
   if (!/^\d+$/.test(id)) throw new Error('"patientId" must be a number');
-  await page.goto(`${base(text(args, 'heroUrl'))}#/main/patient/profile/${id}`); // ProfileModule.cs NavigateToAsync
+  const url = `${base(text(args, 'heroUrl'))}#/main/patient/profile/${id}`;
+  // Only the part after # differs between two profiles, so without a fresh load the earlier patient stays on the page.
+  if (page.url() !== url) await page.goto('about:blank');
+  await page.goto(url); // ProfileModule.cs NavigateToAsync
   await need(page.locator(`//div[@id='profileContainer']`), 30_000, `Hero did not show the profile of patient ${id} within 30 seconds`);
 });

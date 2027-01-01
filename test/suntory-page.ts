@@ -1,6 +1,6 @@
 const b = (id: string, extra = '') => `<button data-testid="${id}" ${extra}>${id}</button>`;
 export const PAGE = `
-  <cus-user-profile-button>me</cus-user-profile-button><button id="news" onclick="this.remove()">Okay, got it!</button>
+  <cus-user-profile-button>me</cus-user-profile-button><button id="news" onclick="setTimeout(() => this.remove(), 700)">Okay, got it!</button>
   ${b('cph-phone-panel-launcher-icon-button', `onclick="pbody.style.display = pbody.style.display ? '' : 'none'"`)}
   <div data-testid="cph-phone-panel" id="panel"><div data-testid="cph-phone-panel-body" id="pbody" style="display:none">
     <i data-testid="cph-phone-panel-connection" data-connection="Ready">Ready</i>
@@ -9,13 +9,13 @@ export const PAGE = `
     <div id="call"></div></div></div>
   <div data-testid="navigation-bar-app-row"><i data-testid="navigation-bar-app-phones-chip" style="display:none">Phones</i>${b('navigation-bar-overflow-trigger', `onclick="over.innerHTML='<b data-testid=navigation-bar-overflow-item-phones>Phones</b>'"`)}</div>
   <div data-testid="patient-search-field"><input data-testid="contact-search-input" oninput="found.style.display=''"></div>
-  <p id="found" style="display:none" data-testid="contact-search-result-42" onclick="side.style.display=''">Maria</p>
+  <p id="found" style="display:none" data-testid="contact-search-result-42" onclick="side.style.display=''; setTimeout(() => { pid.textContent = '42'; }, 1200)">Maria</p>
   <csk-sidekick-panel id="side" style="display:none"><b class="patient-title">Maria</b><section cskSidekickSection="profile">
     <mat-expansion-panel-header aria-expanded="false" id="ph">Profile <i class="mat-expansion-indicator" onclick="ph.setAttribute('aria-expanded','true'); pb.style.display=''">v</i></mat-expansion-panel-header>
-    <div class="mat-expansion-panel-body" id="pb" style="display:none"><div data-testid="patient-profile-div">
+    <div class="mat-expansion-panel-body" id="pb" style="display:none"><div data-testid="patient-profile-div"><i data-testid="contact-id" id="pid">41</i>
       <p data-testid="cell-phone">555 <i data-testid="cmv-softphone-dial"><button onclick="document.title='dialled cell'">call</button></i></p>
       <p data-testid="home-phone">555 <i data-testid="cmv-softphone-dial"><button disabled>call</button></i></p></div></div></section></csk-sidekick-panel>
-  <button class="switcher-button" onclick="over.innerHTML='<div class=app-switcher-button-dropdown><button class=app-switcher-button-dropdown-button style=display:none><span class=app-title>Phones</span></button><button class=app-switcher-button-dropdown-button><span class=app-title>Chat</span></button></div>'">apps</button>
+  <button class="switcher-button" onclick="over.innerHTML='<div class=app-switcher-button-dropdown><button class=app-switcher-button-dropdown-button style=display:none><span class=app-title>Phones</span></button><button class=app-switcher-button-dropdown-button><span class=app-title>Chat</span></button></div>'; if (window.phonesTile) { const t = over.querySelector('button'); t.style.display = ''; t.onclick = () => window.open('/portal?x=1', '_blank', 'noopener'); }">apps</button>
   <div id="over"></div>
   <script>
     document.onkeydown = (e) => { if (e.key === 'Escape') over.innerHTML = ''; };

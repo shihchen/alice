@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LiveRun } from '../src/runner.js';
 import { parseStepFile } from '../src/stepfile.js';
+import { levelsBetween, type SoundReading } from '../src/snippets/sound.js';
 import '../src/tools/index.js';
 import { newSession, runner, Stub } from './stub.js';
 
@@ -18,6 +19,8 @@ const PAGE = `
       const voice = (gain) => { const o = ctx.createOscillator(), g = ctx.createGain(), d = ctx.createMediaStreamDestination(); g.gain.value = gain; o.connect(g).connect(d); o.start(); return d.stream.getAudioTracks()[0]; };
       const a = new RTCPeerConnection(), b = new RTCPeerConnection();
       window.ends = [a, b];
+      // The far end stands for another computer, so the probe must not measure it.
+      if (window.__cphPcs) __cphPcs.splice(__cphPcs.indexOf(a), 1);
       a.onicecandidate = (e) => e.candidate && b.addIceCandidate(e.candidate);
       b.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate);
       for (const pc of [a, b]) pc.ontrack = (e) => { const s = new Audio(); s.srcObject = new MediaStream([e.track]); s.play(); (window.players ||= []).push(s); };
@@ -55,18 +58,23 @@ afterAll(async () => {
 describe('sound measurement', () => {
   it('asks for the probe, then for a call', async () => {
     await run('web.open', { url: `${stub.url}/0-0` });
-    await expect(run('suntory.soundLevel', { seconds: 1 })).rejects.toThrow('run suntory.soundProbe before');
+    await expect(run('suntory.soundLevel', { seconds: 1 })).rejects.toThrow('run the probe step before');
     await run('suntory.soundProbe');
     await run('web.open', { url: `${stub.url}/0-0` });
-    await expect(run('suntory.soundLevel', { seconds: 1 })).rejects.toThrow('holds no call');
+    await expect(run('suntory.soundLevel', { seconds: 1 })).rejects.toThrow('holds no connected call');
+    await (await session.page()).evaluate('new RTCPeerConnection()');
+    await expect(run('suntory.soundLevel', { seconds: 1, inbound: 'silent', outbound: 'silent' })).rejects.toThrow('holds no connected call');
   });
 
   it('hears a tone both ways', async () => {
     await call('0.5-0.5');
     const out = await run('suntory.soundLevel', { seconds: 2, inbound: 'sound', outbound: 'sound' });
-    expect(out.value.inbound).toBeGreaterThan(0.05);
-    expect(out.value.outbound).toBeGreaterThan(0.05);
-    await expect(run('suntory.soundLevel', { seconds: 1, inbound: 'silent' })).rejects.toThrow('the inbound sound reads sound');
+    // Chromium takes the energy from each slice's peak, so a tone of height 0.5 reads about 0.5.
+    for (const side of ['inbound', 'outbound']) {
+      expect(out.value[side]).toBeGreaterThan(0.4);
+      expect(out.value[side]).toBeLessThan(0.6);
+    }
+    await expect(run('suntory.soundLevel', { seconds: 1, inbound: 'silent' })).rejects.toThrow('what this window hears reads audible');
   }, 30_000);
 
   it('reads a silent call as silent although bytes arrive', async () => {
@@ -74,8 +82,8 @@ describe('sound measurement', () => {
     const out = await run('suntory.soundLevel', { seconds: 2, inbound: 'silent', outbound: 'silent' });
     expect(out.value.inboundBytes).toBeGreaterThan(0);
     const e = await run('suntory.soundLevel', { seconds: 1, inbound: 'sound' }).catch((x) => x);
-    expect(e.message).toContain('the inbound sound reads silent');
-    expect(e.evidenceText).toContain('inbound (what this window hears): silent');
+    expect(e.message).toContain('what this window hears reads nothing audible');
+    expect(e.evidenceText).toContain('inbound (what this window hears): nothing audible');
   }, 30_000);
 
   it('tells the two directions apart', async () => {
@@ -85,9 +93,30 @@ describe('sound measurement', () => {
     await run('suntory.soundLevel', { seconds: 2, inbound: 'sound', outbound: 'silent' });
   }, 40_000);
 
+  it('reads a muted call as silent after a loud start, beside an idle second connection', async () => {
+    const page = await call('0.5-0.5');
+    await run('suntory.soundProbe');
+    await page.evaluate('new RTCPeerConnection(); ends.forEach((p) => p.getSenders().forEach((s) => { s.track.enabled = false; }))');
+    await run('suntory.soundLevel', { seconds: 2, inbound: 'silent', outbound: 'silent' });
+  }, 30_000);
+
+  it('keeps a subclass of the connection whole', async () => {
+    await run('web.open', { url: `${stub.url}/0-0` });
+    const page = await session.page();
+    expect(await page.evaluate('(() => { class S extends RTCPeerConnection { hi() { return 1; } } const s = new S(); return [s.hi(), s instanceof S, __cphPcs.length]; })()')).toEqual([1, true, 1]);
+  });
+
+  it('compares each track with itself', () => {
+    const row = (id: string, energy: number, seconds: number) => ({ id, type: 'inbound-rtp', energy, seconds, bytes: 0 });
+    const reading = (...rows: ReturnType<typeof row>[]): SoundReading => ({ tapped: true, connections: [{ key: '0/0', state: 'connected', rows }] });
+    expect(levelsBetween(reading(row('a', 5, 10), row('b', 9, 10)), reading(row('a', 5, 15)))!.inbound).toBe(0);
+    expect(levelsBetween(reading(row('a', 5, 10)), reading(row('a', 5, 15), row('b', 1, 4)))!.inbound).toBe(0.5);
+    expect(levelsBetween(reading(), reading())!.inbound).toBeNull();
+  });
+
   it('reports a call that ended during the measurement', async () => {
     const page = await call('0.5-0.5');
-    await page.evaluate('setTimeout(() => ends.forEach((p) => p.close()), 300)');
+    await page.evaluate('setTimeout(() => ends.forEach((p) => p.close()), 1_500)');
     await expect(run('suntory.soundLevel', { seconds: 1 })).rejects.toThrow('the call ended');
   }, 30_000);
 
@@ -99,8 +128,8 @@ describe('sound measurement', () => {
     } as any);
     for (let n = 1; n <= 5; n++) await live.runStep(n);
     const last = live.toolEntries.filter((t) => t.tool === 'sound').at(-1)!;
-    expect(last.summary).toMatch(/tool: hears sound \(level 0\.\d+\), sends silent/);
-    expect(live.toolEntries.find((t) => t.n === 2)!.summary).toContain('tool: no call');
+    expect(last.summary).toMatch(/tool: hears audible \(level 0\.\d+\), sends nothing audible/);
+    expect(live.toolEntries.find((t) => t.n === 2)!.summary).toContain('tool: no connected call');
     expect(existsSync(join(live.dir, last.files![0]))).toBe(true);
     expect(JSON.parse(readFileSync(join(live.dir, last.files![0]), 'utf8')).tool.inbound).toBeGreaterThan(0.05);
     expect(readdirSync(live.dir).some((f) => f.endsWith('sound.json'))).toBe(true);

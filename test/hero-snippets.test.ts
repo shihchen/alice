@@ -51,6 +51,7 @@ beforeAll(async () => {
     if (r.path === '/hero-mfa/') return { html: LOGIN('/mfa/') };
     if (r.path === '/landed/') return { html: HERO };
     if (r.path === '/admin/') return { html: ADMIN };
+    if (r.path === '/profile/') return { html: `<div id="profileContainer"></div><script>profileContainer.textContent = location.hash</script>` };
     if (r.path === '/mfa/') return { html: MFA };
     if (r.path.startsWith('/verify')) return { html: verifyPage(r.path.endsWith('good')) };
     return { html: '' };
@@ -81,8 +82,6 @@ describe('Hero and sign-in snippets', () => {
     expect((await run('sso.signIn', { username: 'maria', password: 'right' })).value.needsCode).toBe(true);
     await run('sso.requestEmailCode');
     await expect(run('sso.enterCode', { code: '999999' })).rejects.toThrow('Invalid verification code');
-    await run('web.open', { url: `${stub.url}/mfa/` });
-    await run('sso.requestEmailCode');
     await run('sso.enterCode', { code: 123456 });
   });
 
@@ -98,6 +97,23 @@ describe('Hero and sign-in snippets', () => {
   it('verifies an email link and reports an expired one', async () => {
     expect((await run('sso.verifyEmail', { url: `${stub.url}/verify/good` })).value.message).toBe('Your address is verified.');
     await expect(run('sso.verifyEmail', { url: `${stub.url}/verify/old` })).rejects.toThrow('This link has expired.');
+    const e = await run('sso.verifyEmail', { as: 'bad', url: 'http://127.0.0.1:9/verify?token=abc' }).catch((x) => x);
+    expect(e.message).toContain('could not open the verification link');
+    expect(e.message).not.toContain('abc');
+  });
+
+  it('gives up on a dialog whose OK button is covered', async () => {
+    await run('web.open', { url: `${stub.url}/landed/` });
+    await (await session.page()).evaluate(`document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;z-index:9"></div>')`);
+    expect((await run('hero.closeDialogs')).value.closed).toEqual([]);
+  });
+
+  it('loads a second patient profile afresh', async () => {
+    const page = await session.page();
+    await run('hero.openPatientProfile', { heroUrl: `${stub.url}/profile`, patientId: 7 });
+    expect(await page.locator('#profileContainer').innerText()).toBe('#/main/patient/profile/7');
+    await run('hero.openPatientProfile', { heroUrl: `${stub.url}/profile`, patientId: '8' });
+    expect(await page.locator('#profileContainer').innerText()).toBe('#/main/patient/profile/8');
   });
 
   it('never opens a refused tenant', async () => {

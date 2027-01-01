@@ -1,4 +1,4 @@
-import { describe, levelsBetween, probedPages, readSound, type SoundReading } from '../snippets/sound.js';
+import { describe, levelsBetween, NOTHING, probedPages, readSound, type SoundReading } from '../snippets/sound.js';
 import { tool } from './registry.js';
 
 const before = new WeakMap<object, Map<string, SoundReading>>();
@@ -11,7 +11,7 @@ tool({
   async beforeStep({ live }) {
     const readings = new Map<string, SoundReading>();
     before.set(live, readings);
-    for (const [name, page] of probedPages(live.session)) readings.set(name, await readSound(page).catch(() => ({ tapped: false })));
+    for (const [name, page] of probedPages(live.session)) readings.set(name, await readSound(page).catch(() => NOTHING));
   },
   async afterStep({ live, fileName }) {
     const pages = probedPages(live.session);
@@ -19,10 +19,10 @@ tool({
     const lines: string[] = [];
     const all: Record<string, unknown> = {};
     for (const [name, page] of pages) {
-      const after = await readSound(page).catch((): SoundReading => ({ tapped: false }));
-      const levels = levelsBetween(before.get(live)?.get(name) ?? { tapped: false }, after);
+      const after = await readSound(page).catch(() => NOTHING);
+      const levels = levelsBetween(before.get(live)?.get(name) ?? NOTHING, after);
       all[name] = levels ?? null;
-      lines.push(levels ? `${name}: hears ${describe(levels.inbound)}, sends ${describe(levels.outbound)}` : `${name}: no call`);
+      lines.push(levels ? `${name}: hears ${describe(levels.inbound)}, sends ${describe(levels.outbound)}` : after.tapped ? `${name}: no connected call` : `${name}: not measured; the probe was not in the page, or the page did not answer`);
     }
     const file = fileName('sound.json');
     live.log.saveText(file, JSON.stringify(all, null, 1));

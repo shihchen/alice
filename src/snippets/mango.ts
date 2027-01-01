@@ -1,4 +1,4 @@
-import type { Locator, Page } from 'playwright';
+import type { Locator, Page, Request } from 'playwright';
 import { snippet, text } from './registry.js';
 import { exactly, gone, list, ms, need, pageOf, shows, sleep, squeeze, until, word } from './page.js';
 
@@ -61,6 +61,10 @@ snippet('mango.chooseClinics', 'Choose the clinics in the call settings dialog\'
   const clinics = list(args, 'clinics');
   const filter = dialogOf(page).locator('mat-form-field.clinic-filter'); // MangoCallSettingsDialog.cs ClinicFilterLocator
   await need(filter, 10_000, 'the call settings dialog shows no clinic filter');
+  const open = new Set<Request>();
+  const began = (r: Request) => ['xhr', 'fetch'].includes(r.resourceType()) && open.add(r);
+  const ended = (r: Request) => open.delete(r);
+  page.on('request', began).on('requestfinished', ended).on('requestfailed', ended);
   await filter.locator('div.mat-select-trigger').click();
   const panel = page.locator('div.mat-select-panel'); // MangoCallSettingsDialog.cs OptionPanelLocator
   await need(panel, 5_000, 'the clinic filter did not open');
@@ -86,17 +90,22 @@ snippet('mango.chooseClinics', 'Choose the clinics in the call settings dialog\'
   await gone(panel, 5_000);
   // The select's own backdrop outlives the option list and swallows the next click.
   await gone(page.locator('div.cdk-overlay-transparent-backdrop'), 5_000); // MangoCallSettingsDialog.cs SelectBackdropLocator
-  if (missing !== '') throw new Error(missing);
-  // The table refills from the server after the filter changes, so the list counts once two reads agree.
+  if (missing !== '') {
+    page.off('request', began).off('requestfinished', ended).off('requestfailed', ended);
+    throw new Error(missing);
+  }
+  // The table refills from the server, so the list counts once no request is open and the list stands still.
   const read = async () => (await dialogOf(page).locator('mat-cell.cdk-column-extensionNumber').allInnerTexts()).map((t) => t.trim()).join(',');
   let before = await read();
-  await until(async () => {
-    await sleep(750);
+  let since = Date.now();
+  const settled = await until(async () => {
     const now = await read();
-    const same = now === before;
+    if (now !== before || open.size > 0) since = Date.now();
     before = now;
-    return same;
-  }, (same) => same, 10_000, 0);
+    return Date.now() - since > 1_500;
+  }, (still) => still, 20_000);
+  page.off('request', began).off('requestfinished', ended).off('requestfailed', ended);
+  if (!settled.ok) throw new Error('the extension list was still loading 20 seconds after the clinic filter changed');
   return { value: { extensions: before === '' ? [] : before.split(',') } };
 });
 
@@ -116,28 +125,37 @@ snippet('mango.cancelCallSettings', 'Close the call settings dialog without savi
   if (!(await gone(dialogOf(page), 5_000))) throw new Error('the call settings dialog stayed open after four presses of Escape');
 });
 
-snippet('mango.readPhoneButton', 'Open the Mango phone button beside a number on the Hero profile, read its menu and close the menu. with: field (home, work or cell), as. saves: items, awaitingCallSettings. unproven', async (ctx, args) => {
+snippet('mango.readPhoneButton', 'Open the Mango phone button beside a number on the Hero profile, read its menu and close the menu. with: field (home, work or cell), as, timeoutMs (30000, how long the menu may ask for call settings before that counts). saves: items, awaitingCallSettings. unproven', async (ctx, args) => {
   const page = await pageOf(ctx, args);
-  await (await buttonBeside(page, args)).click();
-  await need(menuOf(page), 10_000, 'the Mango phone button opened no menu');
-  const items = (await menuOf(page).locator('button.mat-menu-item').allInnerTexts()).map(squeeze); // MangoPhoneButton.cs GetMenuItemsAsync
-  await page.keyboard.press('Escape');
-  await gone(menuOf(page), 5_000);
-  return { value: { items, awaitingCallSettings: items.some((i) => i.includes('Please run call settings')) } };
+  const button = await buttonBeside(page, args);
+  // MangoPhoneButton.cs WaitForAwaitingCallSettingsAsync: an open menu never refreshes, so each look opens the menu again.
+  const got = await until(async () => {
+    await button.click();
+    await need(menuOf(page), 10_000, 'the Mango phone button opened no menu');
+    const items = (await menuOf(page).locator('button.mat-menu-item').allInnerTexts()).map(squeeze); // MangoPhoneButton.cs GetMenuItemsAsync
+    await page.keyboard.press('Escape');
+    await gone(menuOf(page), 5_000);
+    return { items, awaitingCallSettings: items.some((i) => i.includes('Please run call settings')) };
+  }, (v) => !v.awaitingCallSettings, ms(args, 30_000), 500);
+  return { value: got.last };
 });
 
-snippet('mango.callFromButton', 'Open the Mango phone button beside a number on the Hero profile and press a menu item, which can place a call. with: field (home, work or cell), item (part of the item\'s text), as. unproven', async (ctx, args) => {
+snippet('mango.callFromButton', 'Open the Mango phone button beside a number on the Hero profile and press a menu item, which can place a call. with: field (home, work or cell), item (part of the item\'s text), as, timeoutMs (30000, how long the item may be missing or disabled). unproven', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const wanted = word(args, 'item');
-  await (await buttonBeside(page, args)).click();
-  await need(menuOf(page), 10_000, 'the Mango phone button opened no menu');
+  const button = await buttonBeside(page, args);
   const item = menuOf(page).locator('button.mat-menu-item', { hasText: wanted }).first(); // MangoPhoneButton.cs MatchedMenuItemAsync
-  const offered = (await menuOf(page).locator('button.mat-menu-item').allInnerTexts()).map(squeeze).join(', ');
-  const problem = (await item.count()) === 0 ? `offers no "${wanted}"` : (await item.isDisabled()) ? `shows "${wanted}" as disabled` : '';
-  if (problem !== '') {
+  const got = await until(async () => {
+    await button.click();
+    await need(menuOf(page), 10_000, 'the Mango phone button opened no menu');
+    const offered = (await menuOf(page).locator('button.mat-menu-item').allInnerTexts()).map(squeeze).join(', ');
+    const problem = (await item.count()) === 0 ? `offers no "${wanted}"` : (await item.isDisabled()) ? `shows "${wanted}" as disabled` : '';
+    if (problem === '') return '';
     await page.keyboard.press('Escape');
-    throw new Error(`the Mango phone button's menu ${problem}; it offers: ${offered}`);
-  }
+    await gone(menuOf(page), 5_000);
+    return `${problem}; it offers: ${offered}`;
+  }, (problem) => problem === '', ms(args, 30_000), 500);
+  if (!got.ok) throw new Error(`the Mango phone button's menu ${got.last}`);
   await item.click();
 });
 

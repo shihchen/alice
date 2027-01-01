@@ -39,7 +39,8 @@ function adb(device: string, words: string[], timeoutMs = 30_000): Promise<Buffe
       if (e.code === 'ENOENT') return reject(new Error('alice found no adb in ANDROID_HOME, the Android SDK folder or PATH'));
       if (e.killed) return reject(new Error(`${what} did not finish within ${timeoutMs / 1000} seconds`));
       const said = `${stderr.toString('utf8')}\n${stdout.toString('utf8')}`.trim().split('\n').slice(0, 3).join(' ');
-      reject(new Error(`${what} failed with exit code ${e.code}: ${redactOutput(said)}`));
+      // adb's own messages name the phone, and a device id stays out of the run log.
+      reject(new Error(`${what} failed with exit code ${e.code}: ${redactOutput(said).split(device).join('[phone]')}`));
     });
   });
 }
@@ -63,10 +64,18 @@ snippet('adb.install', 'Install an APK file over the app on an Android phone, ke
 snippet('adb.startApp', 'Start an app on an Android phone and check that the app is still running after some seconds. with: package, seconds (5), device ({{target.phone1.id}}). saves: pid. unproven', async (ctx, args) => {
   const device = deviceOf(ctx, args);
   const name = packageOf(args);
-  const pidOf = () => shell(device, ['pidof', name]).then((o) => o.trim(), () => '');
+  // pidof ends with exit code 1 when no such process runs; any other fault is adb's own.
+  const pidOf = () =>
+    shell(device, ['pidof', name]).then((o) => o.trim(), (e: Error) => {
+      if (/exit code 1: *$/.test(e.message)) return '';
+      throw e;
+    });
   // monkey starts the app's own launcher screen, so the step needs no activity name.
-  const out = await shell(device, ['monkey', '-p', name, '-c', 'android.intent.category.LAUNCHER', '1']).catch((e: Error) => e.message);
-  if (/No activities found|monkey aborted|failed with exit code/i.test(out)) throw new Error(`the phone could not start ${name}; is the app installed?`);
+  const out = await shell(device, ['monkey', '-p', name, '-c', 'android.intent.category.LAUNCHER', '1']).catch((e: Error) => {
+    if (/No activities found|monkey aborted/i.test(e.message)) return e.message;
+    throw e;
+  });
+  if (/No activities found|monkey aborted/i.test(out)) throw new Error(`the phone could not start ${name}; is the app installed?`);
   const started = await until(pidOf, (p) => p !== '', 15_000, 500);
   if (!started.ok) throw new Error(`${name} did not start within 15 seconds`);
   await sleep(ms(args, 5, 'seconds') * 1000);
@@ -92,8 +101,13 @@ snippet('adb.readBuild', 'Read which build of an app an Android phone holds. wit
 
 // TelecomAudioRoute.cs AudioState: Android 15 and later write the second form, older ones the first, both oldest first.
 function routeIn(dump: string): string {
-  const at = dump.indexOf('mCalls:');
-  const all = [...(at >= 0 ? dump.slice(at) : dump).matchAll(/(?:isMuted: (?:true|false), route: |Entering audio route: AudioRoute\[Type=TYPE_)([A-Z_]+)/g)];
+  const lines = dump.split('\n');
+  const header = lines.findIndex((l) => l.trim() === 'mCalls:');
+  if (header < 0) throw new Error('the phone lists no calls section, so alice cannot tell a live call from an ended one');
+  const indent = (l: string | undefined) => (l ?? '').length - (l ?? '').trimStart().length;
+  // TelecomCalls.cs ReadHeldAsync: live calls sit indented under the header; the rest keeps the routes of ended calls.
+  if (!lines[header + 1]?.trim() || indent(lines[header + 1]) <= indent(lines[header])) return '';
+  const all = [...lines.slice(header).join('\n').matchAll(/(?:isMuted: (?:true|false), route: |Entering audio route: AudioRoute\[Type=TYPE_)([A-Z_]+)/g)];
   return (all.at(-1)?.[1] ?? '').toLowerCase();
 }
 
@@ -119,13 +133,17 @@ snippet('adb.waitForLog', 'Wait until an Android phone\'s log holds a line with 
   const read = async () => (await shell(device, ['logcat', '-d', '-v', 'epoch', '-T', since])).split('\n').filter((l) => l.includes(wanted));
   const got = await until(read, (lines) => lines.length > 0, timeout, 1_000);
   if (!got.ok) throw new Error(`the phone's log held no line with the text within ${timeout / 1000} seconds`);
-  const lines = got.last.map((l) => redactOutput(l.trim()));
+  const secrets = ctx.secrets?.().filter((s) => s !== '') ?? [];
+  const lines = got.last.map((l) => redactOutput(l.trim(), (t) => secrets.reduce((left, s) => left.split(s).join('[hidden]'), t)));
   return { value: { line: lines.at(-1), matches: lines.length }, evidenceText: `${lines.slice(-50).join('\n')}\n` };
 });
 
 snippet('adb.screenshot', 'Save a screenshot of an Android phone as a PNG file on this computer. with: folder (~/.alice/phone-screenshots), device ({{target.phone1.id}}). saves: path. unproven', async (ctx, args) => {
-  const png = await adb(deviceOf(ctx, args), ['exec-out', 'screencap', '-p']);
-  if (png.subarray(1, 4).toString('latin1') !== 'PNG') throw new Error('the phone sent no PNG image');
+  const out = await adb(deviceOf(ctx, args), ['exec-out', 'screencap', '-p']);
+  // A phone with two displays prints a warning ahead of the image.
+  const start = out.indexOf(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const png = out.subarray(Math.max(start, 0));
+  if (start < 0) throw new Error('the phone sent no PNG image');
   const folder = args.folder === undefined ? join(aliceHome(), 'phone-screenshots') : text(args, 'folder').replace(/^~(?=\/)/, homedir());
   mkdirSync(folder, { recursive: true });
   const path = join(folder, `phone-${new Date().toISOString().replace(/[:.]/g, '-')}.png`);

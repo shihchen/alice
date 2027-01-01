@@ -42,6 +42,8 @@ describe('Suntory phone panel snippets', () => {
     expect((await run('suntory.hold')).value.changed).toBe(false);
     expect((await run('suntory.readPhonePanel')).value).toMatchObject({ callState: 'active', callName: '1002', duration: '0:07', muted: true, onHold: true });
     expect((await run('suntory.resume')).value.changed).toBe(true);
+    await page.evaluate(`document.querySelector('[data-testid="cph-phone-call-hold"]').onclick = () => { call.innerHTML = ''; }`);
+    await expect(run('suntory.hold')).rejects.toThrow('the call ended');
   }, 20_000);
 
   it('transfers with and without asking first', async () => {

@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { allowed, snippet, text } from './registry.js';
-import { at, firstShown, ms, need, pageOf, shows, word } from './page.js';
+import { answerTo, at, firstShown, ms, need, pageOf, shows, word } from './page.js';
 
 const LOGIN_PATH = '/api/directory/auth/login';
 const REFUSALS = ['incorrect_credentials', 'inactive_user', 'locked_user', 'mfa_email_send_failure'];
@@ -50,20 +50,21 @@ snippet('sso.enterCode', 'Type the emailed code on the 2-factor page and press C
   const field = at(page, 'directory-mfa-code-input'); // SsoMfaPage.cs CodeInputLocator
   await need(field, 15_000, 'the window shows no code field');
   await field.fill(word(args, 'code'));
-  await at(page, 'directory-mfa-submit-button').click(); // SsoMfaPage.cs ClickConfirmCodeAsync
   const error = at(page, 'directory-mfa-error'); // SsoMfaPage.cs ErrorLocator
-  const outcome = await Promise.race([
-    field.waitFor({ state: 'hidden', timeout: 30_000 }).then(() => 'in', () => 'stuck'),
-    error.waitFor({ state: 'visible', timeout: 30_000 }).then(() => 'refused', () => 'stuck'),
-  ]);
+  const press = () => at(page, 'directory-mfa-submit-button').click(); // SsoMfaPage.cs ClickConfirmCodeAsync
+  const outcome = await answerTo(page, press, { in: () => field.isHidden(), refused: () => error.isVisible() }, 30_000);
   if (outcome === 'refused') throw new Error(`the 2-factor page refused the code: ${(await error.innerText()).trim()}`);
-  if (outcome === 'stuck') throw new Error('the 2-factor page neither accepted nor refused the code within 30 seconds');
+  if (outcome === '') throw new Error('the 2-factor page neither accepted nor refused the code within 30 seconds');
 });
 
 snippet('sso.verifyEmail', 'Open the link from a verification email and press Verify. with: url, as, timeoutMs (30000). saves: message. unproven', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const timeout = ms(args, 30_000);
-  await page.goto(allowed(text(args, 'url')));
+  const url = allowed(text(args, 'url'));
+  // Playwright's own message quotes the whole link, and the link holds the token.
+  await page.goto(url).catch((e: Error) => {
+    throw new Error(`the window could not open the verification link: ${/net::\w+/.exec(e.message)?.[0] ?? 'the page did not load'}`);
+  });
   const verify = at(page, 'directory-verify-email-link-verify-button'); // SsoVerifyEmailLinkPage.cs VerifyButtonLocator
   const error = at(page, 'directory-verify-email-link-error'); // SsoVerifyEmailLinkPage.cs ErrorLocator
   const verified = at(page, 'directory-verify-email-link-verified'); // SsoVerifyEmailLinkPage.cs VerifiedLocator

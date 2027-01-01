@@ -38,6 +38,7 @@ describe('Suntory call pop, person and seat snippets', () => {
   it('opens a person, calls an enabled number and refuses a disabled one', async () => {
     const page = await reload();
     await run('suntory.openContact', { search: 'Maria', personId: 42 });
+    expect(await page.locator('#pid').innerText()).toBe('42');
     await run('suntory.clickToCall', { field: 'cell-phone' });
     expect(await page.title()).toBe('dialled cell');
     await expect(run('suntory.clickToCall', { field: 'home-phone' })).rejects.toThrow('was disabled');
