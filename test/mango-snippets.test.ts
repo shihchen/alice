@@ -1,3 +1,4 @@
+import type { EventEmitter } from 'node:events';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { newSession, runner, Stub } from './stub.js';
 
@@ -8,6 +9,7 @@ const PAGE = `
   <script>
     const over = document.getElementById('over');
     const rows = { North: ['101', '1010'], South: ['202'] };
+    let slowPath = '/slow', redrawMs = 0, held = false, opens = true;
     let chosen = ['North', 'South'], ticked = new Set(['101']), saved = null;
     const menu = (items) => { over.innerHTML = '<div class="mat-menu-panel">' + items.map((i) => '<button class="mat-menu-item" ' + (i[1] ? 'disabled' : '') + '><span>' + i[0] + '</span></button>').join('') + '</div>'; };
     const table = () => {
@@ -19,9 +21,11 @@ const PAGE = `
       over.innerHTML = '<call-settings-dialog><mat-form-field class="clinic-filter"><div class="mat-select-trigger">clinics</div></mat-form-field><div id="rows"></div><dialog-content-actions><button class="mat-raised-button">Save</button></dialog-content-actions></call-settings-dialog><div id="panel"></div>';
       table();
       over.querySelector('.mat-select-trigger').onclick = () => {
+        if (held) fetch('/held');
+        if (!opens) return;
         const p = document.getElementById('panel');
         p.innerHTML = '<div class="mat-select-panel">' + Object.keys(rows).map((c) => '<mat-option style="display:block" aria-selected="' + chosen.includes(c) + '">' + c + '</mat-option>').join('') + '</div>';
-        p.querySelectorAll('mat-option').forEach((o) => (o.onclick = () => { const on = o.getAttribute('aria-selected') !== 'true'; o.setAttribute('aria-selected', on); chosen = on ? [...chosen, o.textContent] : chosen.filter((c) => c !== o.textContent); fetch('/slow').then(table); }));
+        p.querySelectorAll('mat-option').forEach((o) => (o.onclick = () => { const on = o.getAttribute('aria-selected') !== 'true'; o.setAttribute('aria-selected', on); chosen = on ? [...chosen, o.textContent] : chosen.filter((c) => c !== o.textContent); fetch(slowPath).then(() => setTimeout(table, redrawMs)); }));
       };
       over.querySelector('.mat-raised-button').onclick = () => { document.title = 'saved ' + [...ticked].sort().join(','); over.innerHTML = ''; };
     };
@@ -34,6 +38,8 @@ const PAGE = `
 
 vi.setConfig({ testTimeout: 20_000 });
 
+const DELAYS: Record<string, number> = { '/slow': 2_500, '/slower': 8_000, '/held': 60_000 };
+
 let stub: Stub;
 const session = newSession();
 const run = runner(session);
@@ -44,7 +50,7 @@ const reload = async () => {
 };
 
 beforeAll(async () => {
-  stub = await Stub.start((r) => (r.path === '/slow' ? { json: {}, afterMs: 2_500 } : { html: PAGE }));
+  stub = await Stub.start((r) => (r.path in DELAYS ? { json: {}, afterMs: DELAYS[r.path] } : { html: PAGE }));
 });
 afterAll(async () => {
   await session.close();
@@ -73,6 +79,30 @@ describe('Mango snippets', () => {
     expect(await page.locator('call-settings-dialog').count()).toBe(0);
     expect(await page.title()).toBe('');
   }, 40_000);
+
+  it('waits for a table that Hero redraws a moment after the reply', async () => {
+    const page = await reload();
+    await page.evaluate('redrawMs = 900');
+    await run('mango.openCallSettings');
+    expect((await run('mango.chooseClinics', { clinics: 'South' })).value.extensions).toEqual(['202']);
+  });
+
+  it('waits for a reply after 8 seconds while an unrelated request stays open', async () => {
+    const page = await reload();
+    await page.evaluate("slowPath = '/slower'; held = true");
+    await run('mango.openCallSettings');
+    expect((await run('mango.chooseClinics', { clinics: 'South' })).value.extensions).toEqual(['202']);
+  }, 40_000);
+
+  it('leaves no request listener behind when the clinic filter does not open', async () => {
+    const page = await reload();
+    const counts = () => ['request', 'requestfinished', 'requestfailed'].map((e) => (page as unknown as EventEmitter).listenerCount(e));
+    const before = counts();
+    await page.evaluate('opens = false');
+    await run('mango.openCallSettings');
+    await expect(run('mango.chooseClinics', { clinics: 'South' })).rejects.toThrow('the clinic filter did not open');
+    expect(counts()).toEqual(before);
+  });
 
   it('reads the phone button\'s menu and presses an item, but not a disabled one', async () => {
     const page = await reload();

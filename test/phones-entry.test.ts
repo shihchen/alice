@@ -30,4 +30,16 @@ describe('Phones entry snippets', () => {
     await (await session.page()).evaluate('window.phonesTile = true; over.innerHTML = ""');
     expect((await run('apps.openPhones')).value.url).toBe(`${stub.url}/portal`);
   }, 25_000);
+
+  it('saves the address of the new tab when another tab navigates first', async () => {
+    const page = await reload();
+    await page.evaluate(`
+      window.phonesTile = true;
+      const other = window.open('/other');
+      const open = window.open.bind(window);
+      window.open = (...a) => { other.location = '/elsewhere'; setTimeout(() => open(...a), 500); };
+    `);
+    expect((await run('apps.openPhones')).value.url).toBe(`${stub.url}/portal`);
+    expect(stub.seen.findIndex((r) => r.path === '/elsewhere')).toBeGreaterThan(-1);
+  });
 });

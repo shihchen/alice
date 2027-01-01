@@ -63,7 +63,10 @@ snippet('mango.chooseClinics', 'Choose the clinics in the call settings dialog\'
   await need(filter, 10_000, 'the call settings dialog shows no clinic filter');
   const open = new Set<Request>();
   const began = (r: Request) => ['xhr', 'fetch'].includes(r.resourceType()) && open.add(r);
-  const ended = (r: Request) => open.delete(r);
+  let endedAt = 0;
+  const ended = (r: Request) => {
+    if (open.delete(r)) endedAt = Date.now();
+  };
   page.on('request', began).on('requestfinished', ended).on('requestfailed', ended);
   try {
     await filter.locator('div.mat-select-trigger').click();
@@ -100,11 +103,12 @@ snippet('mango.chooseClinics', 'Choose the clinics in the call settings dialog\'
       const now = await read();
       if (now !== before) since = Date.now();
       before = now;
-      const still = Date.now() - since;
+      // Hero redraws the table a moment after the reply, so the quiet time starts at the later of the two.
+      const quiet = open.size === 0 && Date.now() - Math.max(since, endedAt) > 1_500;
       // Hero can hold an unrelated request open, so a list that stands still for long counts all the same.
-      return still > 6_000 || (still > 1_500 && open.size === 0);
-    }, (still) => still, 20_000);
-    if (!settled.ok) throw new Error('the extension list was still loading 20 seconds after the clinic filter changed');
+      return quiet || Date.now() - since > 12_000;
+    }, (still) => still, 30_000);
+    if (!settled.ok) throw new Error('the extension list was still loading 30 seconds after the clinic filter changed');
     return { value: { extensions: before === '' ? [] : before.split(',') } };
   } finally {
     page.off('request', began).off('requestfinished', ended).off('requestfailed', ended);
