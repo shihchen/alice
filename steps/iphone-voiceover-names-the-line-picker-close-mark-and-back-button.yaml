@@ -1,0 +1,66 @@
+name: "On a real iPhone, VoiceOver names the Close mark and the Phone back button of Curve Mobile's line picker"
+tags: [phone, mobile, ios, real-phone]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-393, 393-13]
+steps:
+  - do: "On the iPhone, open TestFlight and install the Curve Mobile QA build that was made for {{target.tenant}}. Use a build from 14 December 2026 or later, which holds the PHONE-393 change"
+    by: person
+    why: "needs hands on a real iPhone"
+    expect: "Does TestFlight show that build as installed, dated 14 December 2026 or later?"
+
+  - do: "Open Curve Mobile. If the sign-in screen shows, sign in with your test user, using {{target.tenant}}us0 as the Practice ID. Pass the app lock if the app asks, and then tap the Phone tab. Leave your line as it is"
+    by: person
+    why: "the sign-in needs the tester's own login"
+    expect: "Does the app show the Phone tab, with a strip at the top that names your line or reads None?"
+
+  - do: "Before turning VoiceOver on, set up the way to turn it off. In the iPhone's Settings, open Accessibility > Accessibility Shortcut and tick VoiceOver only. Clicking the side button three times quickly now turns VoiceOver on and off"
+    by: person
+    why: "needs hands on a real iPhone"
+    expect: "Is VoiceOver the one ticked item under Accessibility Shortcut?"
+
+  - do: "Optional help for reading the spoken words: in Settings, open Accessibility > VoiceOver and turn Caption Panel on. VoiceOver then also writes what it says at the bottom of the screen. Turn the ring volume and the media volume up"
+    by: person
+    why: "needs hands and ears on a real iPhone"
+    expect: "Is the iPhone ready for you to hear or read what VoiceOver says?"
+
+  - do: "Go back to Curve Mobile and click the side button three times quickly to turn VoiceOver on. Taps now work differently. Touching something once only selects it (a black box appears) and reads its name. Tapping twice quickly anywhere then presses the selected item. Swiping right or left with one finger moves the box to the next or previous item. To turn VoiceOver off at any time, click the side button three times"
+    by: person
+    why: "needs hands and ears on a real iPhone"
+    expect: "Do you see a box around one item and hear VoiceOver speak?"
+
+  - do: "Open the line picker from Profile. Touch the round person icon at the top right once, so VoiceOver says Profile, then tap twice quickly. On the Profile screen, touch the row My line once, then tap twice quickly"
+    by: person
+    why: "VoiceOver taps need hands and ears on a real iPhone"
+    expect: "Is the line picker, titled Phone, open on top of Profile with an X mark at the top left?"
+
+  - do: "Touch the X mark at the top left of the line picker once and listen. Do not tap twice yet"
+    by: person
+    why: "only a person can hear what VoiceOver says"
+    expect: "Does VoiceOver say \"Close, button\"?"
+
+  - do: "With the box still on the X mark, tap twice quickly to close the line picker"
+    by: person
+    why: "VoiceOver taps need hands on a real iPhone"
+    expect: "Are you back on the Profile screen?"
+
+  - do: "Close Profile: touch the X mark at the top left once, then tap twice quickly. Then open the line picker from the status strip: on the Phone tab, touch the strip at the top that names your line or reads None once, then tap twice quickly"
+    by: person
+    why: "VoiceOver taps need hands and ears on a real iPhone"
+    expect: "Is the line picker, titled Phone, open with a back arrow at the top left and no X mark?"
+
+  - do: "Touch the back arrow at the top left once and listen. The arrow may show with or without the word Phone beside it"
+    by: person
+    why: "only a person can hear what VoiceOver says"
+    expect: "Does VoiceOver say \"Phone, back button\", or iOS's own wording for a back button that includes the word Phone?"
+
+  - do: "With the box still on the back arrow, tap twice quickly. Then click the side button three times quickly to turn VoiceOver off, and tap the Schedule tab once"
+    by: person
+    why: "needs hands on a real iPhone"
+    expect: "Does one tap open Schedule, with no box and no spoken words?"
+
+  - do: "Put the iPhone's settings back. Turn Caption Panel off if you turned it on, and set the Accessibility Shortcut back to what you had before"
+    by: person
+    why: "needs hands on a real iPhone"
+    expect: "Are the settings back to how you had them?"
