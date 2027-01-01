@@ -1,0 +1,200 @@
+name: Curve Mobile on a real iPhone carries sound both ways on calls from Suntory after a reinstall, a restart and a new sign-in
+tags: [phone, mobile, suntory, call, ios, real-phone]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-330, PHONE-404, 330-M2]
+steps:
+  - do: "Caller: open your own everyday browser on the computer, not a window that alice opens, because alice's browser sends a beep instead of your voice. Go to {{target.suntoryUrl}} and sign in. Use a headset, or keep the iPhone far enough from the computer that you can tell the two voices apart"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Is Suntory open and signed in, in your own browser?"
+
+  - do: "Caller: in Suntory, take a phone seat that is free and is not the line the iPhone uses. Allow the microphone if the browser asks"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Does Suntory's phone panel read Ready?"
+
+  - do: "On the iPhone, delete Curve Mobile if it is installed. The iPhone may label the app Curve Dental"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Is Curve Mobile gone from the iPhone?"
+
+  - do: "In TestFlight on the iPhone, install the Curve Mobile QA build that was made for {{target.tenant}}. Do not install the build on a Simulator"
+    by: person
+    why: "TestFlight runs on the real iPhone"
+    expect: "Does TestFlight show that build as installed?"
+
+  - do: "Connect the VPN on the iPhone"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Does the iPhone show the VPN as connected?"
+
+  - do: "Open Curve Mobile. Sign in with your test user, using {{target.tenant}}us0 as the Practice ID, and choose that user's own line (the app can start on None)"
+    by: person
+    why: "sign-in by hand on a real iPhone"
+    expect: "Is the app signed in with your own line chosen?"
+
+  - do: "Type the extension of the line that you chose in Curve Mobile"
+    by: person
+    why: "the extension is on the phone's screen"
+    ask: "Extension of the iPhone's line"
+    save: "iphoneExtension"
+
+  - do: "In Curve Mobile, open Profile > Permissions, tap Allow on Microphone and then Allow in the iPhone's prompt"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Does the Microphone row show that the microphone is allowed?"
+
+  - do: "Go to the iPhone's home screen without swiping Curve Mobile away"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Is the iPhone on its home screen?"
+
+  - do: "Call 1 (after the reinstall). Caller: in Suntory, call extension {{iphoneExtension}}"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Does Suntory show the call going out?"
+
+  - do: "Call 1 (after the reinstall). Tap Accept on the banner on the iPhone"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Did the iPhone show the incoming call, and does its call timer run after Accept?"
+
+  - do: "Call 1 (after the reinstall). Caller: speak into the computer's microphone while the person with the iPhone listens"
+    by: person
+    why: "needs ears at the iPhone"
+    say: "This is the caller in Suntory on call 1 (after the reinstall), counting one, two, three."
+    expect: "Do you hear the caller's voice on the iPhone?"
+
+  - do: "Call 1 (after the reinstall). Speak into the iPhone while the caller listens in Suntory"
+    by: person
+    why: "needs ears at the computer"
+    say: "This is the iPhone on call 1 (after the reinstall), counting four, five, six."
+    expect: "Does the caller hear your voice from the iPhone?"
+
+  - do: "Call 1 (after the reinstall). Hang up from Suntory"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Did the call end on the iPhone and in Suntory?"
+
+  - do: "Open Curve Mobile, check that it is still signed in, then go to the home screen without swiping the app away"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Was the app signed in, and is the iPhone now on its home screen?"
+
+  - do: "Check that the VPN on the iPhone is still connected, and connect it if it is not"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Does the iPhone show the VPN as connected?"
+
+  - do: "Call 2 (app in the background). Caller: in Suntory, call extension {{iphoneExtension}}"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Does Suntory show the call going out?"
+
+  - do: "Call 2 (app in the background). Tap Accept on the banner on the iPhone"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Did the iPhone show the incoming call, and does its call timer run after Accept?"
+
+  - do: "Call 2 (app in the background). Caller: speak into the computer's microphone while the person with the iPhone listens"
+    by: person
+    why: "needs ears at the iPhone"
+    say: "This is the caller in Suntory on call 2 (app in the background), counting one, two, three."
+    expect: "Do you hear the caller's voice on the iPhone?"
+
+  - do: "Call 2 (app in the background). Speak into the iPhone while the caller listens in Suntory"
+    by: person
+    why: "needs ears at the computer"
+    say: "This is the iPhone on call 2 (app in the background), counting four, five, six."
+    expect: "Does the caller hear your voice from the iPhone?"
+
+  - do: "Call 2 (app in the background). Hang up from Suntory"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Did the call end on the iPhone and in Suntory?"
+
+  - do: "Restart the iPhone. When it is back, type the passcode. Do not open Curve Mobile"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Is the iPhone unlocked after the restart, with Curve Mobile not opened?"
+
+  - do: "Connect the VPN on the iPhone again, without opening Curve Mobile, then wait 10 seconds"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Does the iPhone show the VPN as connected?"
+
+  - do: "Call 3 (after the restart, app not opened). Caller: in Suntory, call extension {{iphoneExtension}}"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Does Suntory show the call going out?"
+
+  - do: "Call 3 (after the restart, app not opened). Do not open Curve Mobile before the call arrives. Tap Accept on the banner on the iPhone"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Did the iPhone show the incoming call, and does its call timer run after Accept?"
+
+  - do: "Call 3 (after the restart, app not opened). Caller: speak into the computer's microphone while the person with the iPhone listens"
+    by: person
+    why: "needs ears at the iPhone"
+    say: "This is the caller in Suntory on call 3 (after the restart, app not opened), counting one, two, three."
+    expect: "Do you hear the caller's voice on the iPhone?"
+
+  - do: "Call 3 (after the restart, app not opened). Speak into the iPhone while the caller listens in Suntory"
+    by: person
+    why: "needs ears at the computer"
+    say: "This is the iPhone on call 3 (after the restart, app not opened), counting four, five, six."
+    expect: "Does the caller hear your voice from the iPhone?"
+
+  - do: "Call 3 (after the restart, app not opened). Hang up from Suntory"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Did the call end on the iPhone and in Suntory?"
+
+  - do: "Open Curve Mobile and sign out"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Does the app show the sign-in screen?"
+
+  - do: "On the sign-in screen, sign in with your test user, using {{target.tenant}}us0 as the Practice ID, and choose that user's own line (the app can start on None)"
+    by: person
+    why: "sign-in by hand on a real iPhone"
+    expect: "Is the app signed in with your own line chosen?"
+
+  - do: "Go to the iPhone's home screen without swiping Curve Mobile away, and check that the VPN is still connected"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Is the iPhone on its home screen with the VPN connected?"
+
+  - do: "Call 4 (after a new sign-in). Caller: in Suntory, call extension {{iphoneExtension}}"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Does Suntory show the call going out?"
+
+  - do: "Call 4 (after a new sign-in). Tap Accept on the banner on the iPhone"
+    by: person
+    why: "done by hand on a real iPhone"
+    expect: "Did the iPhone show the incoming call, and does its call timer run after Accept?"
+
+  - do: "Call 4 (after a new sign-in). Caller: speak into the computer's microphone while the person with the iPhone listens"
+    by: person
+    why: "needs ears at the iPhone"
+    say: "This is the caller in Suntory on call 4 (after a new sign-in), counting one, two, three."
+    expect: "Do you hear the caller's voice on the iPhone?"
+
+  - do: "Call 4 (after a new sign-in). Speak into the iPhone while the caller listens in Suntory"
+    by: person
+    why: "needs ears at the computer"
+    say: "This is the iPhone on call 4 (after a new sign-in), counting four, five, six."
+    expect: "Does the caller hear your voice from the iPhone?"
+
+  - do: "Call 4 (after a new sign-in). Hang up from Suntory"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Did the call end on the iPhone and in Suntory?"
+
+  - do: "Caller: give the phone seat back in Suntory"
+    by: person
+    why: "alice's browser sends a test tone, and a person's voice needs your own browser"
+    expect: "Has Suntory released the seat?"
