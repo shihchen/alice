@@ -88,6 +88,12 @@ export function whoIsNeeded(file: StepFile): string[] {
   return lines;
 }
 
+// A value pasted into a command could change the command, so a value travels as an environment variable.
+export function pastedValue(snippet: unknown, args: Record<string, unknown> | undefined): string | undefined {
+  if (snippet !== 'shell.run' || !JSON.stringify(args?.command ?? '').includes('{{')) return undefined;
+  return 'puts a {{name}} inside "command"; write env: { NAME: "{{name}}" } under "with" and read "$NAME" in the command';
+}
+
 function readStep(s: any, n: number, problems: string[]): Step | undefined {
   const at = `step ${n}`;
   if (s === null || typeof s !== 'object' || Array.isArray(s)) {
@@ -112,6 +118,9 @@ function readStep(s: any, n: number, problems: string[]): Step | undefined {
   if (s.with !== undefined && (s.with === null || typeof s.with !== 'object' || Array.isArray(s.with))) {
     problems.push(`${at} needs "with" as key: value lines`);
   }
+
+  const pasted = pastedValue(snippet, s.with);
+  if (pasted) problems.push(`${at} ${pasted}`);
 
   let then: Doer[] | undefined;
   if (s.then !== undefined) {

@@ -208,6 +208,11 @@ export function startServer(opts: ServeOptions): Promise<Server> {
     return change.by === undefined && change.with === undefined ? undefined : change;
   };
 
+  // A paired machine can make an API step call any alice on this machine, so no run page takes a new command from anyone.
+  const keepCommand = (change: StepChange | undefined, snippet: string | undefined): void => {
+    if (change?.with && snippet === 'shell.run') throw new Refused(403, 'the run page never changes the values of a shell.run step; edit the step file');
+  };
+
   const auto = async (a: Active, to: number): Promise<void> => {
     a.auto = to;
     changed();
@@ -254,13 +259,15 @@ export function startServer(opts: ServeOptions): Promise<Server> {
     step(body) {
       const a = need();
       const n = stepNumber(a, body.n);
+      const change = changeOf(body);
+      keepCommand(change, a.file.steps[n - 1].snippet);
       // A double click must never run a step twice: a second call or a second API create would act on the tenant.
       if (a.live.running !== undefined || a.auto !== undefined || a.waiting > 0) throw new Refused(409, 'another step is running');
       a.waiting++;
       if (body.action === 'skip') return void a.live.skip(n).catch(() => undefined).finally(() => a.waiting--);
       const answer = body.answer ?? body.text;
       if (answer !== undefined) a.ask.preset = String(answer);
-      void a.live.runStep(n, changeOf(body)).catch(() => undefined).finally(() => {
+      void a.live.runStep(n, change).catch(() => undefined).finally(() => {
         a.ask.preset = undefined;
         a.waiting--;
       });
@@ -304,6 +311,7 @@ export function startServer(opts: ServeOptions): Promise<Server> {
       if (n > file.steps.length) throw new Refused(400, `the step file has no step ${body.n}`);
       const change = changeOf(body);
       if (!change) throw new Refused(400, 'nothing to save');
+      keepCommand(change, file.steps[n - 1].snippet);
       if (change.by) doc.setIn(['steps', n - 1, 'by'], change.by);
       const typedSecrets = Object.entries(change.with ?? {}).filter(([k, v]) => isSecretName(k) && typeof v === 'string' && v !== '' && !v.includes('{{')).map(([k]) => k);
       if (typedSecrets.length > 0) throw new Refused(400, `alice writes no typed value for ${typedSecrets.join(', ')} into a step file; write {{env.NAME}} there and set NAME in the terminal`);

@@ -169,6 +169,43 @@ steps:
 Alice reports each failed check by name. An API step needs no password in the step file, because
 `auth: window <name>` borrows the sign-in that a person or a script made in that window.
 
+## Shell steps
+
+`shell.run` runs one command in bash on the machine that runs alice.
+
+```yaml
+  - do: The CronJob runs at 08:00 UTC
+    by: script
+    snippet: shell.run
+    with:
+      command: kubectl -n "$SPACE" get cronjob nightly -o json
+      env: { SPACE: "{{space}}" }          # a value reaches the command as "$SPACE"
+      timeoutMs: 20000                     # 60000 when left out
+    expect:
+      exitCode: 0                          # the default; a list such as [0, 1] also works
+      json: { spec.schedule: "0 8 * * *" }
+      text: nightly                        # a text that stdout holds
+    save: cron                             # later steps read {{cron.stdout}} or {{cron.json.spec.schedule}}
+```
+
+- Write `"$NAME"` in double quotes. Never use a value in `$(( ))` or in a `[[ ]]` number test, where bash
+  can run what the value holds.
+- Alice refuses a `{{name}}` inside `command:`, because a typed value could change the command.
+  A Go template such as `docker ps --format '{{.Names}}'` meets the same refusal; use `json` output.
+- A failed part of a pipeline fails the step, so `grep` with no hit fails it. Alice stops a command
+  at the timeout, or at 1 MB of output. A child started with `setsid`, or one in the background with
+  its output sent elsewhere, can outlive the step.
+- The command has no terminal to type into, so a `sudo` that wants a password fails. Keep a command
+  that asks for anything as a `person` step.
+- The command gets alice's own environment, such as `AWS_PROFILE`. Alice hides
+  values named token, secret or password, known key shapes, every Kubernetes Secret and the values of
+  secret-named variables in the saved output. No rule finds every secret, so never print one.
+- On a live tenant alice runs no command unless the step says `live: allowed` under `with:`. Alice
+  refuses a command whose text or values name `hendersondental`, and cannot see a tenant that the
+  command reaches without naming.
+- The run page never changes the values of a shell step, so edit the step file. On `alice serve --lan`
+  another machine can still press Run on a shell step that a step file holds.
+
 ## Security steps
 
 A security step sends a call that the server must refuse, and passes when the server refuses.

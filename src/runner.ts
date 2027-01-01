@@ -5,6 +5,7 @@ import { RunLog, savedBefore } from './runlog.js';
 import { MAIN, Session, type RecordOptions } from './session.js';
 import { findSnippet, type SnippetContext } from './snippets/registry.js';
 import { findTool, type ToolContext } from './tools/registry.js';
+import { pastedValue } from './stepfile.js';
 import type { Ask, Doer, Mode, Outcome, Step, StepFile, StepResult } from './types.js';
 import { keys, sessions } from './vault.js';
 import { render } from './vars.js';
@@ -117,7 +118,7 @@ export class LiveRun {
     this.log = new RunLog(opts.runsRoot, file.slug);
     this.session = opts.session ?? new Session({ headed: opts.headed, slowMoMs: opts.slowMoMs ?? 0, fresh: opts.fresh, record: opts.record });
     for (const name of file.tools) this.switches.set(name, { run: true, steps: new Set() });
-    this.ctx = { session: this.session, vars: this.vars };
+    this.ctx = { session: this.session, vars: this.vars, secrets: () => [...this.hidden].map((k) => String(this.vars[k])) };
     this.deps = { ask: opts.ask, explorer: opts.explorer, print: (line) => this.print(line) };
     this.log.write({ kind: 'start', name: file.name, file: file.path, steps: file.steps.length, ...opts.start });
   }
@@ -368,6 +369,9 @@ async function doWithFallbacks(
     by = doer;
     tried.push(doer);
     try {
+      // The run page can change a step's values for one try, and that change never went through the step file's checks.
+      const pasted = pastedValue(planned.snippet, planned.with);
+      if (pasted && doer === 'script') throw new Error(`the step ${pasted}`);
       last = await doStep(doer, render(planned, withEnv(ctx.vars)), ctx, opts);
     } catch (e) {
       const err = e as Error & { evidenceText?: string };
@@ -408,7 +412,7 @@ async function doStep(doer: Doer, step: Step, ctx: SnippetContext, opts: Deps): 
   return { outcome: 'not-sure', note: 'the person answered not sure' };
 }
 
-const PLAIN_KEYS = new Set(['url', 'selector', 'text', 'method', 'expectStatus', 'as', 'from', 'seat', 'state', 'destination', 'heroUrl', 'suntoryUrl', 'ssoUrl', 'timeoutMs', 'auth', 'expect', 'session', 'key', 'clientId', 'redirectUri', 'scopes', 'otherTenant', 'names', 'skip', 'live']);
+const PLAIN_KEYS = new Set(['url', 'selector', 'text', 'method', 'expectStatus', 'as', 'from', 'seat', 'state', 'destination', 'heroUrl', 'suntoryUrl', 'ssoUrl', 'timeoutMs', 'auth', 'expect', 'session', 'key', 'clientId', 'redirectUri', 'scopes', 'otherTenant', 'names', 'skip', 'live', 'command', 'cwd']);
 
 // A tool's error message can quote what the step sent, such as a typed password or a token header.
 function redact(message: string, args: Record<string, unknown> | undefined, vars: Record<string, unknown>): string {

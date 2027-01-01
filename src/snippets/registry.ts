@@ -4,6 +4,8 @@ import { loadSettings } from '../settings.js';
 export interface SnippetContext {
   session: Session;
   vars: Record<string, unknown>;
+  // The typed answers that the run log must never hold.
+  secrets?: () => string[];
 }
 
 export interface SnippetReturn {
