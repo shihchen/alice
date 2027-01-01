@@ -1,0 +1,31 @@
+name: TestFlight on a Wi-Fi iPad shows Curve Mobile as not available and offers no Install button
+tags: [phone, mobile, ios, real-phone]
+needs:
+  browser: 0
+  mobile: 1
+covers: [PHONE-418, 418-03]
+steps:
+  - do: "First check, before anything else: on the Wi-Fi iPad, open TestFlight and see which account it uses. It must be the team's TestFlight tester account, with this iPad registered to it"
+    by: person
+    why: "only the tester can see the iPad and its account"
+    expect: "Is this iPad registered to the team's TestFlight tester account and signed in to TestFlight with it?"
+
+  - do: "On the iPad, open Settings, then General, then About, and look for a cellular section (IMEI or carrier)"
+    by: person
+    why: "needs hands on the real iPad"
+    expect: "Is this a Wi-Fi only iPad, with no IMEI and no carrier listed?"
+
+  - do: "In TestFlight, use the same invitation that the test iPhone uses, and look for Curve Mobile in the app list"
+    by: person
+    why: "TestFlight is on the real iPad"
+    expect: "Does TestFlight list Curve Mobile?"
+
+  - do: "Open Curve Mobile in TestFlight and open the build made for this test plan (Jenkins qa-build-mobile-app build 74, curve-ai main 9fa08b77e1dd), or a newer build from main"
+    by: person
+    why: "TestFlight is on the real iPad"
+    expect: "Does TestFlight say that the build is not available for this device?"
+
+  - do: "Look over the whole build page for a button that installs the app"
+    by: person
+    why: "TestFlight is on the real iPad"
+    expect: "Is there no Install button on the page?"
