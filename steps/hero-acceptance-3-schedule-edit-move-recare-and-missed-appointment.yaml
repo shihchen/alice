@@ -1,0 +1,314 @@
+name: Acceptance workflow 3, a front desk admin edits, moves, deletes, rebooks from a recare, cancels and marks missed one patient's appointments across two clinics
+tags: [workflow, hero, scheduler, recare]
+needs:
+  browser: 1
+  data: flossie workflow-data (Totoro Workflow, ChairC and ChairD in Second Clinic, a dentist at each clinic)
+covers: [HERO-136013, QA-205]
+steps:
+  - do: Take tomorrow's date for the first appointment
+    by: script
+    snippet: make.date
+    with: { days: 1 }
+    save: day
+
+  - do: Take the date after tomorrow for the moved recare appointment
+    by: script
+    snippet: make.date
+    with: { days: 2 }
+    save: nextDay
+
+  - do: Sign in to Hero as an administrator who works at Curve Dental
+    by: script
+    snippet: hero.signIn
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      username: "{{env.ALICE_HERO_USER}}"
+      password: "{{env.ALICE_HERO_PASSWORD}}"
+      clinic: Curve Dental
+    then: [person]
+    why: a sign-in that asks for an emailed code needs the tester's own mailbox
+    expect: Does the window show Hero's schedule, signed in at Curve Dental?
+
+  - do: Find the patient Totoro Workflow
+    by: script
+    snippet: hero.findPatient
+    with: { name: Totoro Workflow }
+    save: patient
+
+  - do: Find the operatory Op 1 of Curve Dental
+    by: script
+    snippet: hero.findOperatory
+    with: { clinic: Curve Dental, operatory: Op 1 }
+    save: firstOperatory
+
+  - do: Find the dentist of Curve Dental
+    by: script
+    snippet: hero.findProvider
+    with: { username: doctor }
+    save: dentistA
+
+  - do: Find the dentist of Second Clinic
+    by: script
+    snippet: hero.findProvider
+    with: { username: workflow.dentist.b }
+    save: dentistB
+
+  - do: Book Totoro's appointment for tomorrow at 10:00 in Op 1
+    by: script
+    snippet: hero.bookAppointment
+    with:
+      patientId: "{{patient.id}}"
+      operatoryId: "{{firstOperatory.id}}"
+      providerId: "{{dentistA.id}}"
+      date: "{{day}}"
+      time: "10:00"
+      minutes: 30
+    save: appointment
+
+  - do: Give Totoro an overdue Routine Check recare
+    by: script
+    snippet: hero.addOverdueRecare
+    with: { patientId: "{{patient.id}}", recare: Routine Check, daysOverdue: 7 }
+    save: recare
+
+  - do: Open the schedule on tomorrow
+    by: script
+    snippet: hero.openScheduleDay
+    with: { heroUrl: "{{target.heroUrl}}", date: "{{day}}" }
+
+  - do: Open Totoro Workflow in the side panel
+    by: script
+    snippet: hero.searchPatient
+    with: { name: Totoro Workflow }
+
+  - do: Op 1 shows Totoro's appointment
+    by: script
+    snippet: hero.waitForAppointment
+    with: { operatory: Op 1, patient: Totoro }
+
+  - do: Open Edit from the appointment's menu
+    by: script
+    snippet: hero.pressAppointmentMenu
+    with: { operatory: Op 1, patient: Totoro, item: Edit }
+
+  - do: Choose the Curve Dental dentist as the provider
+    by: script
+    snippet: hero.setAppointmentProvider
+    with: { provider: "{{dentistA.name}}" }
+
+  - do: Add the procedure D0120 to the appointment
+    by: script
+    snippet: hero.addAppointmentLineItem
+    with: { procedure: D0120 }
+
+  - do: Press Update appointment
+    by: script
+    snippet: hero.saveAppointment
+    with: { button: update }
+
+  - do: Hero shows the Saved toast after the update
+    by: script
+    snippet: hero.waitForToast
+    with: { text: Saved }
+
+  - do: Mark the appointment Confirmed from its menu
+    by: script
+    snippet: hero.pressAppointmentMenu
+    with: { operatory: Op 1, patient: Totoro, item: Confirmed }
+
+  - do: Hero shows the Saved toast after the confirmation
+    by: script
+    snippet: hero.waitForToast
+    with: { text: Saved }
+
+  - do: Drag the appointment to Op 2 at 11:00
+    by: script
+    snippet: hero.moveAppointment
+    with: { operatory: Op 1, patient: Totoro, toOperatory: Op 2, toTime: "11:00" }
+
+  - do: Answer Save Anyway when Hero asks about the move
+    by: script
+    snippet: hero.saveAnyway
+
+  - do: Op 2 shows the moved appointment
+    by: script
+    snippet: hero.waitForAppointment
+    with: { operatory: Op 2, patient: Totoro }
+
+  - do: Op 1 no longer shows the appointment
+    by: script
+    snippet: hero.waitForAppointment
+    with: { operatory: Op 1, patient: Totoro, state: gone }
+
+  - do: Press Delete in the appointment's menu
+    by: script
+    snippet: hero.pressAppointmentMenu
+    with: { operatory: Op 2, patient: Totoro, item: Delete }
+
+  - do: Answer Yes to the delete question
+    by: script
+    snippet: hero.confirmYes
+
+  - do: Hero shows the Deleted toast
+    by: script
+    snippet: hero.waitForToast
+    with: { text: Deleted }
+
+  - do: Op 2 no longer shows the appointment
+    by: script
+    snippet: hero.waitForAppointment
+    with: { operatory: Op 2, patient: Totoro, state: gone }
+
+  - do: Switch the schedule to Second Clinic
+    by: script
+    snippet: hero.changeClinic
+    with: { clinic: Second Clinic }
+
+  - do: Expand the Recare section of the side panel
+    by: script
+    snippet: hero.openSidePanelSection
+    with: { section: Recare }
+
+  - do: Drag the overdue Routine Check recare onto ChairC at 12:00
+    by: script
+    snippet: hero.dragRecareToSchedule
+    with: { recare: Routine Check, operatory: ChairC, time: "12:00" }
+    then: [person]
+    why: the recare drag misses now and then under a script (QA-205), and a hand drag settles whether Hero or the script failed
+    expect: Did the drag of the Routine Check recare onto ChairC at 12:00 leave an appointment or a Save Anyway question?
+
+  - do: Answer Save Anyway when Hero asks about the recare booking
+    by: script
+    snippet: hero.saveAnyway
+
+  - do: ChairC shows the recare appointment
+    by: script
+    snippet: hero.waitForAppointment
+    with: { operatory: ChairC, patient: Totoro }
+
+  - do: Open Edit from the recare appointment's menu
+    by: script
+    snippet: hero.pressAppointmentMenu
+    with: { operatory: ChairC, patient: Totoro, item: Edit }
+
+  - do: Choose the Second Clinic dentist as the provider
+    by: script
+    snippet: hero.setAppointmentProvider
+    with: { provider: "{{dentistB.name}}" }
+
+  - do: Press Update appointment on the recare appointment
+    by: script
+    snippet: hero.saveAppointment
+    with: { button: update }
+
+  - do: Hero shows the Saved toast after the provider change
+    by: script
+    snippet: hero.waitForToast
+    with: { text: Saved }
+
+  - do: Switch the schedule to the Week view
+    by: script
+    snippet: hero.showScheduleView
+    with: { view: Week }
+
+  - do: Drag the recare appointment to ChairD on the next day
+    by: script
+    snippet: hero.moveAppointmentInWeek
+    with: { operatory: ChairC, date: "{{day}}", toOperatory: ChairD, toDate: "{{nextDay}}", toTime: "12:00" }
+    then: [person]
+    why: the Week view drag misses now and then under a script (QA-205), and a hand drag settles whether Hero or the script failed
+    expect: Did the drag in the Week view move Totoro's appointment to ChairD on the next day?
+
+  - do: Answer Save Anyway when Hero asks about the move to the next day
+    by: script
+    snippet: hero.saveAnyway
+
+  - do: Open the schedule on the day after tomorrow
+    by: script
+    snippet: hero.openScheduleDay
+    with: { heroUrl: "{{target.heroUrl}}", date: "{{nextDay}}" }
+
+  - do: ChairD shows the recare appointment on the next day
+    by: script
+    snippet: hero.waitForAppointment
+    with: { operatory: ChairD, patient: Totoro }
+
+  - do: Press Cancel in the appointment's menu
+    by: script
+    snippet: hero.pressAppointmentMenu
+    with: { operatory: ChairD, patient: Totoro, item: Cancel }
+
+  - do: Press Cancel This Appointment
+    by: script
+    snippet: hero.cancelThisAppointment
+
+  - do: Hero shows the Saved toast after the cancellation
+    by: script
+    snippet: hero.waitForToast
+    with: { text: Saved }
+
+  - do: ChairD no longer shows the cancelled appointment
+    by: script
+    snippet: hero.waitForAppointment
+    with: { operatory: ChairD, patient: Totoro, state: gone }
+
+  - do: Drag from 14:00 to 14:45 in ChairD to start a new appointment
+    by: script
+    snippet: hero.dragNewAppointment
+    with: { operatory: ChairD, from: "14:00", to: "14:45" }
+
+  - do: Choose the Second Clinic dentist for the new appointment
+    by: script
+    snippet: hero.setAppointmentProvider
+    with: { provider: "{{dentistB.name}}" }
+
+  - do: Press Create appointment
+    by: script
+    snippet: hero.saveAppointment
+    with: { button: create }
+
+  - do: ChairD shows the new appointment
+    by: script
+    snippet: hero.waitForAppointment
+    with: { operatory: ChairD, patient: Totoro }
+
+  - do: Mark the new appointment Missed from its menu
+    by: script
+    snippet: hero.pressAppointmentMenu
+    with: { operatory: ChairD, patient: Totoro, item: Missed }
+
+  - do: Hero shows the Saved toast after the Missed mark
+    by: script
+    snippet: hero.waitForToast
+    with: { text: Saved }
+
+  - do: The missed appointment's menu offers Hide on scheduler and nothing else
+    by: script
+    snippet: hero.readAppointmentMenu
+    with: { operatory: ChairD, patient: Totoro, only: [Hide on scheduler] }
+
+  - do: Read the colour that Hero gives the Missed status
+    by: script
+    snippet: hero.findAppointmentStatus
+    with: { name: Missed }
+    save: missed
+
+  - do: The appointment's status mark has the Missed colour
+    by: script
+    snippet: hero.readAppointmentStatusColor
+    with: { operatory: ChairD, patient: Totoro, color: "{{missed.color}}" }
+
+  - do: Press Hide on scheduler in the appointment's menu
+    by: script
+    snippet: hero.pressAppointmentMenu
+    with: { operatory: ChairD, patient: Totoro, item: Hide on scheduler }
+
+  - do: Hero shows the Saved toast after the hide
+    by: script
+    snippet: hero.waitForToast
+    with: { text: Saved }
+
+  - do: ChairD no longer shows the missed appointment
+    by: script
+    snippet: hero.waitForAppointment
+    with: { operatory: ChairD, patient: Totoro, state: gone }

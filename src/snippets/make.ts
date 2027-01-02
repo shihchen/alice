@@ -10,3 +10,15 @@ snippet(
     return { value: `${prefix}-${randomBytes(4).toString('hex')}` };
   },
 );
+
+snippet(
+  'make.date',
+  'Make a date some days from today, for a step that books or opens a day. with: days (0 is today, 1 is tomorrow). saves: the date as text (2027-01-31)',
+  async (_ctx, args) => {
+    const days = args.days === undefined ? 0 : Number(args.days);
+    if (!Number.isInteger(days)) throw new Error('"days" is a whole number, such as 1 for tomorrow');
+    const day = new Date();
+    day.setDate(day.getDate() + days);
+    return { value: `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}` };
+  },
+);

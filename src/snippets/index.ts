@@ -6,6 +6,8 @@ import './dpop.js';
 import './shell.js';
 import './sso.js';
 import './hero.js';
+import './hero-schedule.js';
+import './hero-data.js';
 import './mango.js';
 import './suntory-phone.js';
 import './phones-entry.js';
