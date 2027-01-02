@@ -174,11 +174,10 @@ snippet('hero.printClaim', 'Press Claims and "Print Claim" in one invoice\'s men
   return { value: { claimId: /\/claim\/printManual\/(\d+)/.exec(answer.url())![1], contentType } };
 });
 
-snippet('hero.readInvoiceClaim', 'Read the claim that the billing list shows under one invoice. with: number (the invoice; the newest when absent), carrier, status, tag (the step fails on another text), as. saves: claimId, carrier, status, tag, amount. unproven', async (ctx, args) => {
+snippet('hero.readBillingClaim', 'Read one claim in the billing list, where Hero shows a claim under its invoice. with: claimId, carrier, status, tag (the step fails on another text), as. saves: claimId, carrier, status, tag, amount. unproven', async (ctx, args) => {
   const page = await pageOf(ctx, args);
-  const group = (await invoiceRow(page, optional(args, 'number'))).locator('xpath=ancestor::transaction-list-collapse-with-claims-and-notes[1]');
-  const claim = group.locator('claim-summary').first();
-  await need(claim, 30_000, 'the billing list shows no claim under the invoice');
+  const claim = page.locator(`//transaction-list//claim-summary[.//*[normalize-space(text())='Claim #${word(args, 'claimId')}']]`).first();
+  await need(claim, 30_000, `the billing list shows no claim ${word(args, 'claimId')}`);
   const words = (await claim.innerText()).split('\n').map(squeeze).filter(Boolean);
   const [carrier = '', status = '', tag = ''] = (words.find((line) => line.includes('|')) ?? '').split('|').map(squeeze);
   const value = {

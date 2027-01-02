@@ -131,6 +131,28 @@ steps:
     snippet: hero.readInvoiceForm
     with: { insurance: "{{split.insurance}}", patient: "{{split.patient}}" }
 
+  - do: Add the procedure D1110 to the invoice
+    by: script
+    snippet: hero.addInvoiceLineItem
+    with: { procedure: D1110 }
+
+  - do: The form shows both procedures
+    by: script
+    snippet: hero.readInvoiceForm
+    with: { lineItems: [D0120, D1110] }
+    save: form
+
+  - do: Work out what the plan pays on the two procedures
+    by: script
+    snippet: make.insuranceSplit
+    with: { total: "{{form.total}}", percent: 80 }
+    save: split
+
+  - do: The form splits the new total between the insurance and Kiki as the plan says
+    by: script
+    snippet: hero.readInvoiceForm
+    with: { insurance: "{{split.insurance}}", patient: "{{split.patient}}" }
+
   - do: Press Add, which creates the invoice
     by: script
     snippet: hero.submitTransaction
@@ -148,10 +170,10 @@ steps:
     with: { number: "{{invoice.number}}" }
     save: claim
 
-  - do: The billing list shows the open claim for Workflow Carrier under the invoice
+  - do: The billing list shows the claim for Workflow Carrier as a manual claim that is open
     by: script
-    snippet: hero.readInvoiceClaim
-    with: { number: "{{invoice.number}}", carrier: Workflow Carrier, tag: Open }
+    snippet: hero.readBillingClaim
+    with: { claimId: "{{claim.claimId}}", carrier: Workflow Carrier, status: Manual, tag: Open }
     save: listedClaim
 
   - do: The Claims module lists the claim for Kiki at Curve Dental with today's date
@@ -164,6 +186,7 @@ steps:
       clinic: Curve Dental
       payer: Workflow Carrier
       date: "{{day}}"
+      status: Manual
       tag: Open
     save: claimRow
 
