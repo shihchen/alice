@@ -8,9 +8,11 @@ const optional = (args: Args, key: string): string => (typeof args[key] === 'str
 
 // "$1,020.50" on the page and 1020.5 in a step name one amount.
 function money(value: string): string {
-  const digits = value.replace(/[$,\s]/g, '');
+  // The billing list writes a payment or a credit in brackets, as "($40.00)".
+  const bracketed = /^\s*\(.*\)\s*$/.test(value);
+  const digits = value.replace(/[$,\s()]/g, '');
   if (digits === '' || !Number.isFinite(Number(digits))) throw new Error(`"${value}" is not an amount; write 20.00`);
-  return Number(digits).toFixed(2);
+  return (bracketed ? -Number(digits) : Number(digits)).toFixed(2);
 }
 
 function expectAmount(args: Args, key: string, shown: string, what: string): void {
@@ -63,13 +65,6 @@ snippet('hero.readLastInvoiceNumber', 'Read the highest invoice number in the pa
   return { value: { number: String(settled.last) } };
 });
 
-snippet('hero.startInvoice', 'Press Invoice on the patient\'s Billing page, which opens an empty Add invoice form with the Line item selector. with: as. unproven', async (ctx, args) => {
-  const page = await pageOf(ctx, args);
-  await need(transactions(page), 30_000, 'the window shows no billing list; open the patient\'s Billing page first');
-  await page.locator('button').filter({ hasText: /^\s*(add_circle\s*)?Invoice\s*$/ }).first().click();
-  await need(page.locator('.invoice-create-component').first(), 30_000, 'the Invoice press opened no Add invoice form');
-});
-
 snippet('hero.readInvoiceForm', 'Read the Add invoice form that Hero opens after Check Out: the line items and the Total row. with: lineItems (a list; the step fails when a named item is absent), insurance, patient, total (amounts such as 20.00; the step fails on another amount), as. saves: items (a list of names), count, insurance, patient, total, owing', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const invoice = page.locator('.invoice-create-component').first(); // InvoiceCreateForm.cs
@@ -110,14 +105,29 @@ snippet('hero.addInvoiceLineItem', 'Press "Line item" in an invoice form, search
   if (!added.ok) throw new Error(`the invoice form shows ${added.last} line item(s) after ${procedure} was chosen, as before`);
 });
 
-snippet('hero.submitTransaction', 'Press the button that saves the open billing form, such as Add on an invoice or a payment, and wait until the form closes. with: button (Add), as', async (ctx, args) => {
+snippet('hero.submitTransaction', 'Press the button that saves the open billing form, such as Add on an invoice or a payment, and wait until the form closes. Hero asks a question first when the clinic in the header is another clinic than the invoice\'s. with: button (Add), confirm (words of the question that Hero must ask; the step then presses Yes, and fails when Hero asks nothing), opens (the title of a dialog that the press must open, such as Overpayment; the step then ends with the dialog open), as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const button = optional(args, 'button') || 'Add';
   await need(form(page), 30_000, 'Hero shows no open billing form');
   const press = form(page).locator(`xpath=.//*[contains(@class,'button-row')]//button[normalize-space(.)="${button.replace(/"/g, '')}"]`).last(); // BillingTransactionForm.cs XPathForButton
   await need(press, 15_000, `the billing form shows no ${button} button`);
   await press.click();
+  const question = page.locator('.cdk-overlay-pane').filter({ hasText: 'Confirm transaction' }).last();
+  if (await shows(question, optional(args, 'confirm') === '' ? 2_000 : 10_000)) {
+    const asked = squeeze(await question.innerText());
+    if (optional(args, 'confirm') === '') throw new Error(`Hero asks before the save, and the step names no confirm: ${asked}`);
+    if (!asked.includes(optional(args, 'confirm'))) throw new Error(`Hero's question is "${asked}"; the step wants "${optional(args, 'confirm')}"`);
+    await question.locator('button').filter({ hasText: /^\s*Yes\s*$/ }).first().click();
+  } else if (optional(args, 'confirm') !== '') {
+    throw new Error(`Hero asked no question after the ${button} press; the step wants "${optional(args, 'confirm')}"`);
+  }
+  if (optional(args, 'opens') !== '') {
+    await need(page.locator('.cdk-overlay-pane').filter({ hasText: optional(args, 'opens') }).last(), 15_000, `the ${button} press opened no ${optional(args, 'opens')} dialog`);
+    return;
+  }
   if (!(await gone(form(page), 30_000))) {
+    const asks = squeeze(await page.locator('.cdk-overlay-pane mat-dialog-container').last().innerText({ timeout: 1_000 }).catch(() => ''));
+    if (asks !== '') throw new Error(`Hero opened a dialog after the ${button} press, and the step names none in "opens": ${asks}`);
     const problem = squeeze((await page.locator('mat-error').allInnerTexts()).join(' '));
     throw new Error(`the billing form stayed open after the ${button} press${problem ? `: ${problem}` : ''}`);
   }
@@ -161,17 +171,149 @@ async function openInvoiceMenu(page: Page, number: string): Promise<Locator> {
   return items;
 }
 
+// Hero draws an icon as a word inside the element, such as add_circle, and a person's initials as a badge, so the words are read without both.
+const words = (all: Locator): Promise<string[]> =>
+  all.evaluateAll((nodes) => nodes.map((node) => {
+    const copy = node.cloneNode(true) as Element;
+    copy.querySelectorAll('mat-icon, identity-icon').forEach((icon) => icon.remove());
+    return (copy.textContent ?? '').split(/\s+/).filter(Boolean).join(' ');
+  }));
+
 async function pressMenuItem(items: Locator, item: string): Promise<void> {
-  const target = items.filter({ hasText: new RegExp(`^\\s*${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`) }).first();
-  if (!(await shows(target, 10_000))) throw new Error(`the invoice menu offers no "${item}"; the menu offers ${(await items.allInnerTexts()).map(squeeze).join(', ')}`);
-  await target.click();
+  const found = await until(async () => (await words(items)).indexOf(item), (index) => index >= 0, 10_000);
+  if (!found.ok) throw new Error(`the menu offers no "${item}"; the menu offers ${(await words(items)).join(', ')}`);
+  await items.nth(found.last).click();
 }
 
-snippet('hero.pressInvoiceMenu', 'Open one invoice\'s menu in the billing list and press an item, such as "Add Adjustment" or "Void Invoice"; "then" presses an item of the submenu that opens, such as Claims then "Batch Claim". with: number (the newest invoice when absent), item, then, as. unproven', async (ctx, args) => {
+snippet('hero.pressInvoiceMenu', 'Open one invoice\'s menu in the billing list and press an item, such as "Add Adjustment" or "Void Invoice"; "then" presses an item of the submenu that opens, such as Claims then "Batch Claim". with: number (the newest invoice when absent), item, then, as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const items = await openInvoiceMenu(page, optional(args, 'number'));
   await pressMenuItem(items, text(args, 'item'));
   if (optional(args, 'then') !== '') await pressMenuItem(items, text(args, 'then'));
+});
+
+// Hero draws the rows under an invoice only while the list is unfolded.
+async function unfold(page: Page): Promise<void> {
+  const more = page.locator('button:has(mat-icon:text-is("unfold_more"))').first();
+  if (await shows(more, 1_000)) await more.click();
+}
+
+type Entry = { kind: string; number: string; details: string; amount: string; balance: string };
+
+async function entries(page: Page): Promise<Array<Entry & { index: number }>> {
+  const rows = await transactions(page).locator('.transaction-summary-component').evaluateAll((all) =>
+    all.map((row) => ['.transaction-name', '.details-column', '.amount-column', '.running-balance-column'].map((column) => {
+      const copy = row.querySelector(`:scope > ${column}, :scope > * > ${column}`)?.cloneNode(true) as Element | undefined;
+      copy?.querySelectorAll('mat-icon').forEach((icon) => icon.remove());
+      return (copy?.textContent ?? '').split(/\s+/).filter(Boolean).join(' ');
+    })));
+  return rows.map(([name, details, amount, balance], index) => {
+    const named = /^(.*?) #(\d+)$/.exec(name);
+    return { index, kind: named?.[1] ?? name, number: named?.[2] ?? '', details, amount: amount === '' ? '' : money(amount), balance: balance === '' ? '' : money(balance) };
+  });
+}
+
+async function entry(page: Page, args: Args, timeoutMs = 20_000): Promise<Entry & { index: number }> {
+  await need(transactions(page), 30_000, 'the window shows no billing list; open the patient\'s Billing page first');
+  const after = Number(optional(args, 'after') || 0);
+  const find = async () => {
+    await unfold(page);
+    return (await entries(page)).filter((row) => (optional(args, 'kind') === '' || row.kind === optional(args, 'kind')) && (optional(args, 'number') === '' || row.number === optional(args, 'number')) && Number(row.number) > after);
+  };
+  const found = await until(find, (rows) => rows.length > 0, timeoutMs, 1_000);
+  if (!found.ok) {
+    const shown = (await entries(page)).map((row) => `${row.kind} #${row.number}`).join(', ');
+    throw new Error(`the billing list shows no ${optional(args, 'kind') || 'transaction'}${optional(args, 'number') ? ` #${optional(args, 'number')}` : ''}${after ? ` above number ${after}` : ''}; the list shows ${shown || 'nothing'}`);
+  }
+  // Without a number the newest match counts, and Hero numbers transactions in the order of their making.
+  return found.last.reduce((a, b) => (Number(b.number) > Number(a.number) ? b : a));
+}
+
+snippet('hero.readTransaction', 'Read one row of the patient\'s billing list, such as an adjustment, a payment or a refund. A payment or a credit is a negative amount. with: kind (the row\'s name before the number: Invoice, Adjustment, "Patient payment", "Insurance payment"), number (the newest row of the kind when absent), after (a transaction number; the row must be above it, which proves that the row is new), details (such as "Debit Adjustment" or "Ponyo Workflow Visa"), amount, balance (the running balance; the step fails on another value), as. saves: kind, number, details, amount, balance', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  const row = await entry(page, args);
+  const what = `${row.kind} #${row.number}`;
+  expectText(args, 'details', row.details, `${what}'s details`);
+  expectAmount(args, 'amount', row.amount, `${what}'s amount`);
+  expectAmount(args, 'balance', row.balance, `the balance after ${what}`);
+  return { value: { kind: row.kind, number: row.number, details: row.details, amount: row.amount, balance: row.balance } };
+});
+
+snippet('hero.pressTransactionMenu', 'Open the menu of one row of the billing list, such as a payment or an adjustment, and press an item, such as Void. with: kind, number, item, as', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  const row = await entry(page, { kind: text(args, 'kind'), number: text(args, 'number') });
+  await transactions(page).locator('.transaction-summary-component').nth(row.index).locator('button.menu-button').first().click();
+  const items = page.locator('.cdk-overlay-container button.mat-menu-item');
+  await need(items.first(), 10_000, `the menu button of ${row.kind} #${row.number} opened no menu`);
+  await pressMenuItem(items, text(args, 'item'));
+});
+
+snippet('hero.pressBillingButton', 'Press one of the buttons above the patient\'s billing list: Invoice, "Account payment", Deposit or More (the three dots). "Account payment" and More open a menu, so name the menu\'s item too, such as "Patient account payment" or "Credit refund". with: button, item (an item of the menu that the button opens), as', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  await need(transactions(page), 30_000, 'the window shows no billing list; open the patient\'s Billing page first');
+  const name = text(args, 'button');
+  const button = name === 'More' ? page.locator('button.more-button').first() : page.locator('button.transaction-button, button.transaction-dropdown-button').filter({ hasText: new RegExp(`^\\s*(add_circle\\s*)?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s*arrow_drop_down)?\\s*$`) }).first();
+  await need(button, 15_000, `the Billing page shows no ${name} button`);
+  await button.click();
+  if (optional(args, 'item') === '') return;
+  const items = page.locator('.cdk-overlay-container button.mat-menu-item');
+  await need(items.first(), 10_000, `the ${name} button opened no menu`);
+  await pressMenuItem(items, text(args, 'item'));
+});
+
+snippet('hero.answerBillingQuestion', 'Press one button in a question that Hero\'s Billing page asks, such as Void in "Void this invoice?". with: question (words that the question must hold), button, as. saves: asked (the question\'s words)', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  const question = page.locator('.cdk-overlay-pane').filter({ hasText: text(args, 'question') }).last();
+  await need(question, 15_000, `Hero asks no question with the words "${text(args, 'question')}"`);
+  const asked = squeeze(await question.innerText());
+  const button = question.locator('button').filter({ hasText: new RegExp(`^\\s*${text(args, 'button').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`) }).first();
+  await need(button, 5_000, `the question has no ${text(args, 'button')} button: ${asked}`);
+  await button.click();
+  if (!(await gone(button, 15_000))) throw new Error(`the question stayed open after the ${text(args, 'button')} press: ${asked}`);
+  return { value: { asked } };
+});
+
+snippet('hero.answerOverpayment', 'Answer Hero\'s Overpayment dialog, which opens when a payment is larger than what the invoice owes or when a paid invoice is voided, and press Save. with: amount (what Hero must call overpaid), option ("Save as credit", which Hero has chosen, or "Refund to Responsible Party"), type (the payment type of a refund), as. saves: amount, option', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  const dialog = page.locator('.cdk-overlay-pane').filter({ has: page.locator('overpayment-dialog') }).last();
+  await need(dialog, 15_000, 'Hero shows no Overpayment dialog');
+  const said = squeeze(await dialog.locator('.dialog-subtitle').first().innerText());
+  const amount = money(/\$[\d,.]+\d/.exec(said)?.[0] ?? '');
+  expectAmount(args, 'amount', amount, 'the overpaid amount in Hero\'s dialog');
+  if (optional(args, 'option') !== '') {
+    const choice = dialog.locator('mat-radio-button').filter({ hasText: new RegExp(`^\\s*${optional(args, 'option')}\\s*$`) }).first();
+    await need(choice, 5_000, `the Overpayment dialog offers no "${optional(args, 'option')}"; the dialog offers ${(await dialog.locator('mat-radio-button').allInnerTexts()).map(squeeze).join(', ')}`);
+    await choice.locator('label').first().click();
+  }
+  if (optional(args, 'type') !== '') {
+    await dialog.locator('mat-select').first().click();
+    const options = page.locator('.cdk-overlay-container mat-option');
+    const found = await until(async () => (await words(options)).indexOf(optional(args, 'type')), (index) => index >= 0, 10_000);
+    if (!found.ok) throw new Error(`the Overpayment dialog offers no payment type "${optional(args, 'type')}"; the dialog offers ${(await words(options)).join(', ')}`);
+    await options.nth(found.last).click();
+  }
+  const option = squeeze(await dialog.locator('mat-radio-button.mat-radio-checked').first().innerText());
+  await dialog.locator('button').filter({ hasText: /^\s*Save\s*$/ }).first().click();
+  if (!(await gone(dialog, 30_000))) throw new Error(`the Overpayment dialog stayed open after the Save press: ${squeeze(await dialog.innerText())}`);
+  await need(transactions(page), 30_000, 'Hero showed no billing list after the Overpayment dialog closed');
+  return { value: { amount, option } };
+});
+
+snippet('hero.readAccountSummary', 'Read the Account Summary under the patient\'s billing list: what the account owes in all, and the credit that the patient holds. with: owing, credit (amounts; the step fails on another amount), as, timeoutMs (15000). saves: owing, credit (0.00 for a patient without credit)', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  await need(transactions(page), 30_000, 'the window shows no billing list; open the patient\'s Billing page first');
+  const summary = page.locator('xpath=//*[normalize-space(text())="Account Summary"]/ancestor::*[3]').first();
+  const read = async () => {
+    const shown = squeeze(await summary.innerText());
+    const totals = /Total ((?:\(?\$[\d,.]+\)? ?){5})/.exec(shown.replace(/^.*Other Insurance/, ''))?.[1].trim().split(' ') ?? [];
+    return { owing: totals.length === 5 ? money(totals[4]) : '', credit: money(/credit balance of (\$[\d,.]+\d)/.exec(shown)?.[1] ?? '0') };
+  };
+  const wanted = (['owing', 'credit'] as const).filter((key) => optional(args, key) !== '');
+  const got = await until(read, (now) => now.owing !== '' && wanted.every((key) => now[key] === money(optional(args, key))), ms(args, 15_000), 1_000);
+  if (got.last.owing === '') throw new Error('the Billing page shows no Account Summary with a Total row');
+  expectAmount(args, 'owing', got.last.owing, 'what the account owes in the Account Summary');
+  expectAmount(args, 'credit', got.last.credit, 'the patient\'s credit');
+  return { value: got.last };
 });
 
 snippet('hero.printClaim', 'Press Claims and "Print Claim" in one invoice\'s menu, which creates the claim and opens its paper form, and close that form. with: number (the newest invoice when absent), as. saves: claimId, contentType (application/pdf for a form that Hero made)', async (ctx, args) => {
@@ -248,22 +390,22 @@ async function chooseOption(page: Page, name: string, option: string, what: stri
   await need(field(page, name), 15_000, `the open billing form has no ${what} field`);
   await field(page, name).locator('mat-select').first().click();
   const options = page.locator('.cdk-overlay-container mat-option');
-  const wanted = options.filter({ hasText: new RegExp(`^\\s*${option.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`) }).first();
-  if (!(await shows(wanted, 10_000))) {
-    const offered = (await options.allInnerTexts()).map(squeeze).join(', ');
+  const found = await until(async () => (await words(options)).indexOf(option), (index) => index >= 0, 10_000);
+  if (!found.ok) {
+    const offered = (await words(options)).join(', ');
     await page.keyboard.press('Escape');
     throw new Error(`the ${what} field offers no "${option}"; Hero offers ${offered}`);
   }
-  await wanted.click();
+  await options.nth(found.last).click();
   await gone(options.first(), 5_000);
 }
 
-snippet('hero.chooseFormOption', 'Choose an option in one dropdown of the open billing form, named as Hero\'s page names the field: adjustmentTypeId, adjustByType, paymentType, payer or policy. with: field, option, as. unproven', async (ctx, args) => {
+snippet('hero.chooseFormOption', 'Choose an option in one dropdown of the open billing form, named as Hero\'s page names the field: adjustmentTypeId, adjustByType, paymentType, payer or policy. with: field, option, as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await chooseOption(page, text(args, 'field'), text(args, 'option'), text(args, 'field'));
 });
 
-snippet('hero.fillFormAmount', 'Type an amount into one amount field of the open billing form, named as Hero\'s page names the field: paymentAmount, adjustByTypeValue or amount. with: field, amount (20.00), as. saves: amount (as the field shows the amount afterwards). unproven', async (ctx, args) => {
+snippet('hero.fillFormAmount', 'Type an amount into one amount field of the open billing form, named as Hero\'s page names the field: paymentAmount, adjustByTypeValue or amount. with: field, amount (20.00), as. saves: amount (as the field shows the amount afterwards)', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const input = field(page, text(args, 'field')).locator('input').first();
   await need(input, 15_000, `the open billing form has no ${text(args, 'field')} field`);
@@ -278,6 +420,81 @@ snippet('hero.fillFormAmount', 'Type an amount into one amount field of the open
 snippet('hero.choosePaymentType', 'Choose the payment type in the open payment form, such as Cash or "Insurance Check". with: type, as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await chooseOption(page, 'paymentType', text(args, 'type'), 'payment type');
+});
+
+async function credit(page: Page): Promise<string> {
+  const summary = page.locator('xpath=//*[normalize-space(text())="Account Summary"]/ancestor::*[3]').first();
+  return money(/credit balance of (\$[\d,.]+\d)/.exec(squeeze(await summary.innerText().catch(() => '')))?.[1] ?? '0');
+}
+
+snippet('hero.settleBilling', 'Bring the open Billing page\'s account back to nothing owed and no credit, so that a run starts from a clean account after an earlier run stopped halfway: void every invoice that still owes money, then refund the patient\'s credit in cash, from each provider who holds a part of that credit. with: as. saves: voided (the invoice numbers), refunded (the amount; 0.00 when the patient held no credit)', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  await need(transactions(page), 30_000, 'the window shows no billing list; open the patient\'s Billing page first');
+  await sleep(2_000);
+  const owing = transactions(page).locator('invoice-summary').filter({ has: page.locator('mat-icon.insurance-ar, mat-icon.patient-ar') });
+  const voided: string[] = [];
+  while ((await owing.count()) > 0) {
+    const number = /#(\d+)/.exec(await owing.first().locator('.transaction-name').first().innerText())?.[1] ?? '';
+    if (number === '' || voided.includes(number)) throw new Error(`invoice ${number || 'without a number'} still owes money after its void`);
+    await pressMenuItem(await openInvoiceMenu(page, number), 'Void Invoice');
+    const question = page.locator('.cdk-overlay-pane').filter({ hasText: 'Void this invoice?' }).last();
+    await need(question, 15_000, `Hero asked no question before the void of invoice ${number}`);
+    await question.locator('button').filter({ hasText: /^\s*Void\s*$/ }).first().click();
+    // A void of a part-paid invoice turns what was paid into credit, and Hero asks where that money goes.
+    const overpaid = page.locator('.cdk-overlay-pane').filter({ has: page.locator('overpayment-dialog') }).last();
+    if (await shows(overpaid, 4_000)) {
+      await overpaid.locator('button').filter({ hasText: /^\s*Save\s*$/ }).first().click();
+      await gone(overpaid, 30_000);
+    }
+    const done = await until(async () => (await rowOf(page, number).locator('mat-icon.insurance-ar, mat-icon.patient-ar').count()) === 0, (clear) => clear, 30_000);
+    if (!done.ok) throw new Error(`invoice ${number} still owes money after its void`);
+    voided.push(number);
+    await sleep(1_000);
+  }
+  const refunded = await credit(page);
+  // Hero keeps credit by provider and refuses a refund above what the named provider holds, so each provider is asked in turn.
+  let open = false;
+  for (let nth = 0; (await credit(page)) !== '0.00'; nth++) {
+    if (!open) {
+      await page.locator('button.more-button').first().click();
+      const items = page.locator('.cdk-overlay-container button.mat-menu-item');
+      await need(items.first(), 10_000, 'the More button opened no menu');
+      await pressMenuItem(items, 'Credit refund');
+      await need(field(page, 'providerId'), 15_000, 'the Credit refund press opened no form');
+      await chooseOption(page, 'paymentMethodId', 'Cash', 'payment type');
+      open = true;
+    }
+    await field(page, 'providerId').locator('mat-select').first().click();
+    const providers = page.locator('.cdk-overlay-container mat-option');
+    await need(providers.first(), 10_000, 'the credit refund form lists no provider');
+    if (nth >= (await providers.count())) throw new Error(`the patient still holds a credit of ${await credit(page)}, and no provider in Hero's list holds that credit`);
+    await providers.nth(nth).click();
+    await gone(providers.first(), 5_000);
+    const refund = async (amount: string): Promise<string> => {
+      const input = field(page, 'amount').locator('input').first();
+      await input.click({ clickCount: 3 });
+      await input.pressSequentially(amount, { delay: 40 });
+      await input.press('Tab');
+      await form(page).locator(`xpath=.//*[contains(@class,'button-row')]//button[normalize-space(.)="Add"]`).last().click();
+      const refusal = page.locator('.cdk-overlay-pane').filter({ hasText: 'Cannot add credit refund' }).last();
+      const ended = await until(async () => ((await refusal.isVisible()) ? 'refused' : (await form(page).isVisible()) ? '' : 'saved'), (state) => state !== '', 30_000);
+      if (ended.last === 'saved') return '';
+      if (ended.last === '') throw new Error(`the credit refund of ${amount} stayed open: ${squeeze((await page.locator('mat-error').allInnerTexts()).join(' '))}`);
+      const said = squeeze(await refusal.innerText());
+      await refusal.locator('button').filter({ hasText: /^\s*OK\s*$/ }).first().click();
+      await gone(refusal, 10_000);
+      return said;
+    };
+    const refused = await refund(await credit(page));
+    const held = money(/only has a (\$[\d,.]+\d) credit balance/.exec(refused)?.[1] ?? '0');
+    if (refused !== '' && held !== '0.00' && (await refund(held)) !== '') throw new Error(`Hero refused the refund of the ${held} that it named: ${refused}`);
+    if (refused === '' || held !== '0.00') {
+      open = false;
+      await need(transactions(page), 30_000, 'Hero showed no billing list after the credit refund');
+      await sleep(1_500);
+    }
+  }
+  return { value: { voided, refunded } };
 });
 
 snippet('hero.readClaim', 'Open one patient\'s claims in Hero\'s Claims module and read the row of one claim. with: patientId, claimId, patient, clinic, payer, status, tag, date (2027-01-31; the step fails on another text), as. saves: date, patient, clinic, type, payer, status, tag', async (ctx, args) => {

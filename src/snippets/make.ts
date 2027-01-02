@@ -36,6 +36,17 @@ snippet(
   },
 );
 
+snippet('make.sum', 'Add up amounts for a step that checks a balance, such as an invoice total plus a debit adjustment minus a payment. with: amounts (a list such as ["112.00", "10.00", "-5.00"]). saves: the sum as text (117.00)', async (_ctx, args) => {
+  if (!Array.isArray(args.amounts) || args.amounts.length === 0) throw new Error('"amounts" is a list of amounts, such as ["112.00", "-5.00"]');
+  // Whole cents keep 0.1 + 0.2 from adding up to 0.30000000000000004.
+  const cents = args.amounts.map((amount) => {
+    const value = Number(String(amount).replace(/[$,\s]/g, ''));
+    if (!Number.isFinite(value)) throw new Error(`"${String(amount)}" is not an amount; write 20.00 or -5.00`);
+    return Math.round(value * 100);
+  });
+  return { value: (cents.reduce((a, b) => a + b, 0) / 100).toFixed(2) };
+});
+
 snippet('make.insuranceSplit', 'Work out what an insurance plan pays and what the patient pays on one charge: the plan pays its percent of the charge that is left after the deductible. with: total (35.00), percent (80), deductible (10; 0 when absent). saves: insurance, patient (amounts such as 20.00)', async (_ctx, args) => {
   const number = (key: string, fallback?: number): number => {
     const value = args[key] === undefined && fallback !== undefined ? fallback : Number(String(args[key]).replace(/[$,\s]/g, ''));

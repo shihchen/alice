@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { CDPSession, Page } from 'playwright';
 import { allowed, snippet, text } from './registry.js';
 import { at, exactly, ms, need, pageOf, shows, sleep, squeeze, until, word } from './page.js';
 import { submitCredentials } from './sso.js';
@@ -47,7 +47,28 @@ async function chooseClinic(page: Page, clinic: string): Promise<boolean> {
   return true;
 }
 
-snippet('hero.signIn', 'Open Hero, sign in through Curve Directory, close the startup dialogs and wait for the schedule. with: heroUrl, username, password, clinic (chosen when Hero asks for the working clinic), as. saves: closed (the dialogs closed), choseClinic, alreadySignedIn', async (ctx, args) => {
+const clocks = new WeakMap<Page, CDPSession>();
+
+// Hero dates a new payment by the browser's clock and its server refuses a date after the practice's own today,
+// so a machine east of the practice fails after its midnight unless the window keeps the practice's time.
+async function keepPracticeTime(page: Page): Promise<{ timeZone: string; today: string }> {
+  const practice = await page.request.get(`${new URL(page.url()).origin}/cheetah/practice`, { headers: { Accept: 'application/json' } }).then((r) => r.json()).catch(() => ({}));
+  const timeZone = typeof practice?.ianaTimeZone === 'string' ? practice.ianaTimeZone : '';
+  const todayIn = (zone: string | undefined): string => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  if (timeZone === '') return { timeZone, today: todayIn(undefined) };
+  const offset = () => page.evaluate(() => new Date().getTimezoneOffset());
+  const before = await offset();
+  const session = clocks.get(page) ?? (await page.context().newCDPSession(page));
+  clocks.set(page, session);
+  await session.send('Emulation.setTimezoneOverride', { timezoneId: timeZone }).catch(() => undefined);
+  if ((await offset()) !== before) {
+    await page.reload();
+    await waitForSchedule(page, 60_000);
+  }
+  return { timeZone, today: todayIn(timeZone) };
+}
+
+snippet('hero.signIn', 'Open Hero, sign in through Curve Directory, close the startup dialogs and wait for the schedule. The window then keeps the practice\'s time zone, so Hero dates its forms as the practice does. with: heroUrl, username, password, clinic (chosen when Hero asks for the working clinic), as. saves: closed (the dialogs closed), choseClinic, alreadySignedIn, timeZone (the practice\'s, such as America/Denver), today (the practice\'s date, such as 2027-01-31; hand it to make.date as "from")', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await page.goto(base(text(args, 'heroUrl')));
   // A window that kept its sign-in from an earlier run opens Hero at once, and the sign-in page never shows.
@@ -60,18 +81,20 @@ snippet('hero.signIn', 'Open Hero, sign in through Curve Directory, close the st
     if (wanted && shownName !== '' && shownName !== squeeze(`${wanted.firstName ?? ''} ${wanted.lastName ?? ''}`)) {
       throw new Error(`the window kept a sign-in as ${shownName}, and the step wants ${text(args, 'username')}; run again with --fresh`);
     }
+    const clock = await keepPracticeTime(page);
     const closed = await clearDialogs(page);
     const choseClinic = typeof args.clinic === 'string' && args.clinic !== '' ? await chooseClinic(page, args.clinic) : false;
-    return { value: { closed, choseClinic, alreadySignedIn: true } };
+    return { value: { closed, choseClinic, alreadySignedIn: true, ...clock } };
   }
   await submitCredentials(page, text(args, 'username'), text(args, 'password'));
   const mfa = at(page, 'directory-mfa-page');
   const landed = await until(async () => ((await mfa.isVisible()) ? 'code' : (await page.locator(`//div[@id='calPane']`).count()) > 0 ? 'hero' : ''), (v) => v !== '', 30_000);
   if (landed.last === 'code') throw new Error('Curve Directory asks for a 2-factor code; use sso.signIn, sso.requestEmailCode and sso.enterCode in place of hero.signIn');
   if (landed.last === '') await waitForSchedule(page, 60_000);
+  const clock = await keepPracticeTime(page);
   const closed = await clearDialogs(page);
   const choseClinic = typeof args.clinic === 'string' && args.clinic !== '' ? await chooseClinic(page, args.clinic) : false;
-  return { value: { closed, choseClinic, alreadySignedIn: false } };
+  return { value: { closed, choseClinic, alreadySignedIn: false, ...clock } };
 });
 
 snippet('hero.waitForSchedule', 'Wait until Hero shows its schedule with at least three columns. with: as, timeoutMs (60000). saves: columns. unproven', async (ctx, args) => {

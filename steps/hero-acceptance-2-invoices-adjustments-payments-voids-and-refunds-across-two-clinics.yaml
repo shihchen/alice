@@ -1,0 +1,761 @@
+name: Acceptance workflow 2, a front desk admin invoices a patient at two clinics, adjusts, takes, voids and refunds payments, and reads the transactions in the Period Summary report
+tags: [workflow, hero, billing, reports]
+needs:
+  browser: 1
+  data: flossie workflow-data (Ponyo Workflow, Curve Dental and Second Clinic)
+covers: [HERO-144836]
+steps:
+  - do: Sign in to Hero as an administrator who works at Curve Dental
+    by: script
+    snippet: hero.signIn
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      username: "{{env.ALICE_HERO_USER}}"
+      password: "{{env.ALICE_HERO_PASSWORD}}"
+      clinic: Curve Dental
+    then: [person]
+    why: a sign-in that asks for an emailed code needs the tester's own mailbox
+    expect: Does the window show Hero's schedule, signed in at Curve Dental?
+    save: hero
+
+  - do: Find the patient Ponyo Workflow
+    by: script
+    snippet: hero.findPatient
+    with: { name: Ponyo Workflow }
+    save: patient
+
+  - do: Work at Curve Dental
+    by: script
+    snippet: hero.changeClinic
+    with: { clinic: Curve Dental }
+
+  - do: Open Ponyo's Billing page
+    by: script
+    snippet: hero.openBilling
+    with: { patientId: "{{patient.id}}" }
+
+  - do: Void what an earlier run left unpaid and refund what that run left as credit, so that Ponyo owes nothing and holds no credit
+    by: script
+    snippet: hero.settleBilling
+    save: settled
+
+  - do: The Account Summary shows that Ponyo owes nothing and holds no credit
+    by: script
+    snippet: hero.readAccountSummary
+    with: { owing: "0.00", credit: "0.00" }
+
+  - do: Read Curve Dental's totals in the Period Summary report before the run's own transactions
+    by: script
+    snippet: hero.readReportTotals
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      section: Totals by clinic
+      row: Curve Dental
+    save: curveBefore
+
+  - do: Read Second Clinic's totals before the run's own transactions
+    by: script
+    snippet: hero.readReportTotals
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      section: Totals by clinic
+      row: Second Clinic
+    save: secondBefore
+
+  - do: Read the totals of the provider Dr. Training Doctor before the run's own transactions
+    by: script
+    snippet: hero.readReportTotals
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      section: Totals by provider of service
+      row: Dr. Training Doctor
+    save: doctorBefore
+
+  - do: Read Curve Dental's production in the Production Summary report before the run's own transactions
+    by: script
+    snippet: hero.readReportTotals
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      report: Production Summary
+      section: Production by clinic
+      row: Curve Dental
+    save: curveProducedBefore
+
+  - do: Read Second Clinic's production in the Production Summary report before the run's own transactions
+    by: script
+    snippet: hero.readReportTotals
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      report: Production Summary
+      section: Production by clinic
+      row: Second Clinic
+    save: secondProducedBefore
+
+  - do: Read the month's line items and their cost in the Production by Day this Month report before the run's own invoices
+    by: script
+    snippet: hero.readProductionByDay
+    with: { heroUrl: "{{target.heroUrl}}" }
+    save: monthBefore
+
+  - do: Open Ponyo's Billing page again
+    by: script
+    snippet: hero.openBilling
+    with: { patientId: "{{patient.id}}" }
+
+  - do: Read the number of Ponyo's newest invoice, so that a later step can tell this run's invoices from the old ones
+    by: script
+    snippet: hero.readLastInvoiceNumber
+    save: before
+
+  - do: Press Invoice, which opens an empty invoice form with the Line item selector
+    by: script
+    snippet: hero.pressBillingButton
+    with: { button: Invoice }
+
+  - do: Add the procedure D0120 to the invoice
+    by: script
+    snippet: hero.addInvoiceLineItem
+    with: { procedure: D0120 }
+
+  - do: Add the procedure D1110 to the invoice
+    by: script
+    snippet: hero.addInvoiceLineItem
+    with: { procedure: D1110 }
+
+  - do: The invoice form lists D0120 and D1110
+    by: script
+    snippet: hero.readInvoiceForm
+    with: { lineItems: [D0120, D1110] }
+    save: form1
+
+  - do: Press Add, which creates invoice 1
+    by: script
+    snippet: hero.submitTransaction
+
+  - do: The billing list shows invoice 1 for Curve Dental, and Ponyo owes the invoice's total
+    by: script
+    snippet: hero.readInvoice
+    with: { after: "{{before.number}}", amount: "{{form1.total}}", patient: "{{form1.total}}", clinic: Curve Dental }
+    save: invoice1
+
+  - do: Open Add Adjustment in invoice 1's menu
+    by: script
+    snippet: hero.pressInvoiceMenu
+    with: { number: "{{invoice1.number}}", item: Add Adjustment }
+
+  - do: Choose the adjustment type Debit Adjustment
+    by: script
+    snippet: hero.chooseFormOption
+    with: { field: adjustmentTypeId, option: Debit Adjustment }
+
+  - do: Type 10.00 as the adjustment's amount
+    by: script
+    snippet: hero.fillFormAmount
+    with: { field: adjustByTypeValue, amount: "10.00" }
+
+  - do: Press Add, which saves the debit adjustment
+    by: script
+    snippet: hero.submitTransaction
+
+  - do: Work out what invoice 1 owes after the debit adjustment
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{form1.total}}", "10.00"] }
+    save: afterDebit
+
+  - do: The billing list shows the debit adjustment of 10.00, and the balance rises by 10.00
+    by: script
+    snippet: hero.readTransaction
+    with: { kind: Adjustment, after: "{{invoice1.number}}", details: Debit Adjustment, amount: "10.00", balance: "{{afterDebit}}" }
+    save: debit
+
+  - do: Invoice 1 shows that Ponyo owes 10.00 more
+    by: script
+    snippet: hero.readInvoice
+    with: { number: "{{invoice1.number}}", patient: "{{afterDebit}}" }
+
+  - do: Open Add Adjustment in invoice 1's menu again
+    by: script
+    snippet: hero.pressInvoiceMenu
+    with: { number: "{{invoice1.number}}", item: Add Adjustment }
+
+  - do: Choose the adjustment type Credit Adjustment
+    by: script
+    snippet: hero.chooseFormOption
+    with: { field: adjustmentTypeId, option: Credit Adjustment }
+
+  - do: Type 5.00 as the adjustment's amount
+    by: script
+    snippet: hero.fillFormAmount
+    with: { field: adjustByTypeValue, amount: "5.00" }
+
+  - do: Press Add, which saves the credit adjustment
+    by: script
+    snippet: hero.submitTransaction
+
+  - do: Work out what invoice 1 owes after the credit adjustment
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{afterDebit}}", "-5.00"] }
+    save: afterCredit
+
+  - do: The billing list shows the credit adjustment as 5.00 off, and the balance falls by 5.00
+    by: script
+    snippet: hero.readTransaction
+    with: { kind: Adjustment, after: "{{debit.number}}", details: Credit Adjustment, amount: "-5.00", balance: "{{afterCredit}}" }
+    save: credit
+
+  - do: Invoice 1 shows that Ponyo owes 5.00 less
+    by: script
+    snippet: hero.readInvoice
+    with: { number: "{{invoice1.number}}", patient: "{{afterCredit}}" }
+
+  - do: Work at Second Clinic, which is another clinic than invoice 1's
+    by: script
+    snippet: hero.changeClinic
+    with: { clinic: Second Clinic }
+
+  - do: Open Ponyo's Billing page at Second Clinic
+    by: script
+    snippet: hero.openBilling
+    with: { patientId: "{{patient.id}}" }
+
+  - do: Press what Ponyo owes on invoice 1
+    by: script
+    snippet: hero.openInvoicePayment
+    with: { number: "{{invoice1.number}}", from: patient }
+
+  - do: The patient payment form holds what Ponyo owes after both adjustments
+    by: script
+    snippet: hero.readPaymentForm
+    with: { amount: "{{afterCredit}}" }
+
+  - do: Choose the payment type Visa
+    by: script
+    snippet: hero.choosePaymentType
+    with: { type: Visa }
+
+  - do: Press Add; Hero asks first, because the clinic in the header is another clinic than the invoice's, and the answer is Yes
+    by: script
+    snippet: hero.submitTransaction
+    with: { confirm: does not match the clinic on the invoice }
+
+  - do: The billing list shows the Visa payment of what Ponyo owed, and the balance is zero
+    by: script
+    snippet: hero.readTransaction
+    with: { kind: Patient payment, after: "{{credit.number}}", details: Ponyo Workflow | Visa, amount: "-{{afterCredit}}", balance: "0.00" }
+    save: visa
+
+  - do: Invoice 1 shows that Ponyo owes nothing
+    by: script
+    snippet: hero.readInvoice
+    with: { number: "{{invoice1.number}}", patient: "0.00" }
+
+  - do: Void the Visa payment in the payment's menu
+    by: script
+    snippet: hero.pressTransactionMenu
+    with: { kind: Patient payment, number: "{{visa.number}}", item: Void Payment }
+
+  - do: The billing list marks the Visa payment as Void
+    by: script
+    snippet: hero.readTransaction
+    with: { kind: Patient payment, number: "{{visa.number}}", details: Void | Ponyo Workflow | Visa }
+
+  - do: Invoice 1 shows that Ponyo owes the whole amount again
+    by: script
+    snippet: hero.readInvoice
+    with: { number: "{{invoice1.number}}", patient: "{{afterCredit}}" }
+
+  - do: Press Invoice, which opens an empty invoice form with the Line item selector
+    by: script
+    snippet: hero.pressBillingButton
+    with: { button: Invoice }
+
+  - do: Add the procedure D0120 to the invoice
+    by: script
+    snippet: hero.addInvoiceLineItem
+    with: { procedure: D0120 }
+
+  - do: The invoice form lists D0120
+    by: script
+    snippet: hero.readInvoiceForm
+    with: { lineItems: [D0120] }
+    save: form2
+
+  - do: Press Add, which creates invoice 2
+    by: script
+    snippet: hero.submitTransaction
+
+  - do: The billing list shows invoice 2 for Second Clinic, and Ponyo owes the invoice's total
+    by: script
+    snippet: hero.readInvoice
+    with: { after: "{{invoice1.number}}", amount: "{{form2.total}}", patient: "{{form2.total}}", clinic: Second Clinic }
+    save: invoice2
+
+  - do: Work out an account payment that pays invoice 1 and 10.00 of invoice 2
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{afterCredit}}", "10.00"] }
+    save: accountPayment
+
+  - do: Work out what invoice 2 owes after that payment
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{form2.total}}", "-10.00"] }
+    save: invoice2Left
+
+  - do: Press Account payment and Patient account payment
+    by: script
+    snippet: hero.pressBillingButton
+    with: { button: Account payment, item: Patient account payment }
+
+  - do: Choose the payment type Debit
+    by: script
+    snippet: hero.choosePaymentType
+    with: { type: Debit }
+
+  - do: Type the account payment's amount
+    by: script
+    snippet: hero.fillFormAmount
+    with: { field: accountPaymentAmount, amount: "{{accountPayment}}" }
+
+  - do: Press Add; Hero asks about the clinic again, this time for every invoice that the payment reaches, and the answer is Yes
+    by: script
+    snippet: hero.submitTransaction
+    with: { confirm: does not match the clinic on one or more invoices }
+
+  - do: Hero paid the older invoice first, so invoice 1 owes nothing
+    by: script
+    snippet: hero.readInvoice
+    with: { number: "{{invoice1.number}}", patient: "0.00" }
+
+  - do: Invoice 2 owes its total less the 10.00 that the payment had left
+    by: script
+    snippet: hero.readInvoice
+    with: { number: "{{invoice2.number}}", patient: "{{invoice2Left}}" }
+
+  - do: The Account Summary shows what invoice 2 still owes
+    by: script
+    snippet: hero.readAccountSummary
+    with: { owing: "{{invoice2Left}}", credit: "0.00" }
+
+  - do: Press Deposit
+    by: script
+    snippet: hero.pressBillingButton
+    with: { button: Deposit }
+
+  - do: Choose the provider Dr. Training Doctor
+    by: script
+    snippet: hero.chooseFormOption
+    with: { field: providerId, option: Dr. Training Doctor }
+
+  - do: Choose the payment type Cash
+    by: script
+    snippet: hero.chooseFormOption
+    with: { field: paymentMethodId, option: Cash }
+
+  - do: Type 60.00 as the deposit's amount
+    by: script
+    snippet: hero.fillFormAmount
+    with: { field: amount, amount: "60.00" }
+
+  - do: Press Add, which saves the deposit
+    by: script
+    snippet: hero.submitTransaction
+
+  - do: The billing list shows the deposit of 60.00
+    by: script
+    snippet: hero.readTransaction
+    with: { kind: Deposit, after: "{{invoice2.number}}", amount: "60.00" }
+    save: deposit
+
+  - do: The Account Summary shows a credit of 60.00
+    by: script
+    snippet: hero.readAccountSummary
+    with: { owing: "{{invoice2Left}}", credit: "60.00" }
+
+  - do: Press what Ponyo owes on invoice 2
+    by: script
+    snippet: hero.openInvoicePayment
+    with: { number: "{{invoice2.number}}", from: patient }
+
+  - do: The patient payment form holds what invoice 2 still owes
+    by: script
+    snippet: hero.readPaymentForm
+    with: { amount: "{{invoice2Left}}" }
+
+  - do: Choose the payment type Account Credit
+    by: script
+    snippet: hero.choosePaymentType
+    with: { type: Account Credit }
+
+  - do: Press Add, which pays invoice 2 from Ponyo's credit
+    by: script
+    snippet: hero.submitTransaction
+
+  - do: Invoice 2 shows that Ponyo owes nothing
+    by: script
+    snippet: hero.readInvoice
+    with: { number: "{{invoice2.number}}", patient: "0.00" }
+
+  - do: Work out the credit that is left
+    by: script
+    snippet: make.sum
+    with: { amounts: ["60.00", "-{{invoice2Left}}"] }
+    save: creditLeft
+
+  - do: The Account Summary shows nothing owed and the credit that is left
+    by: script
+    snippet: hero.readAccountSummary
+    with: { owing: "0.00", credit: "{{creditLeft}}" }
+
+  - do: Press Invoice, which opens an empty invoice form with the Line item selector
+    by: script
+    snippet: hero.pressBillingButton
+    with: { button: Invoice }
+
+  - do: Add the procedure D0120 to the invoice
+    by: script
+    snippet: hero.addInvoiceLineItem
+    with: { procedure: D0120 }
+
+  - do: The invoice form lists D0120
+    by: script
+    snippet: hero.readInvoiceForm
+    with: { lineItems: [D0120] }
+    save: form3
+
+  - do: Press Add, which creates invoice 3
+    by: script
+    snippet: hero.submitTransaction
+
+  - do: The billing list shows invoice 3 for Second Clinic, and Ponyo owes the invoice's total
+    by: script
+    snippet: hero.readInvoice
+    with: { after: "{{invoice2.number}}", amount: "{{form3.total}}", patient: "{{form3.total}}", clinic: Second Clinic }
+    save: invoice3
+
+  - do: Work out a payment that is 15.00 more than invoice 3's total
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{form3.total}}", "15.00"] }
+    save: overpayment
+
+  - do: Open Add Patient Payment in invoice 3's menu
+    by: script
+    snippet: hero.pressInvoiceMenu
+    with: { number: "{{invoice3.number}}", item: Add Patient Payment }
+
+  - do: Choose the payment type Cash
+    by: script
+    snippet: hero.choosePaymentType
+    with: { type: Cash }
+
+  - do: Type the payment that is 15.00 too much
+    by: script
+    snippet: hero.fillFormAmount
+    with: { field: paymentAmount, amount: "{{overpayment}}" }
+
+  - do: Press Add, which opens Hero's Overpayment dialog
+    by: script
+    snippet: hero.submitTransaction
+    with: { opens: Overpayment }
+
+  - do: The dialog names 15.00 as overpaid; keep Save as credit and press Save
+    by: script
+    snippet: hero.answerOverpayment
+    with: { amount: "15.00", option: Save as credit }
+
+  - do: The billing list shows an overpayment of 15.00
+    by: script
+    snippet: hero.readTransaction
+    with: { kind: Overpayment, after: "{{invoice3.number}}", amount: "15.00" }
+    save: overpaid
+
+  - do: Work out Ponyo's credit with the overpayment
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{creditLeft}}", "15.00"] }
+    save: creditWithOverpayment
+
+  - do: The Account Summary shows nothing owed and the larger credit
+    by: script
+    snippet: hero.readAccountSummary
+    with: { owing: "0.00", credit: "{{creditWithOverpayment}}" }
+
+  - do: Open Void Invoice in invoice 2's menu
+    by: script
+    snippet: hero.pressInvoiceMenu
+    with: { number: "{{invoice2.number}}", item: Void Invoice }
+
+  - do: Hero asks whether to void the invoice; press Void
+    by: script
+    snippet: hero.answerBillingQuestion
+    with: { question: Void this invoice?, button: Void }
+
+  - do: Invoice 2 was paid, so Hero names its total as overpaid; keep Save as credit and press Save
+    by: script
+    snippet: hero.answerOverpayment
+    with: { amount: "{{form2.total}}" }
+
+  - do: The billing list marks invoice 2 as Void
+    by: script
+    snippet: hero.readTransaction
+    with: { kind: Invoice, number: "{{invoice2.number}}", details: Void }
+
+  - do: Work out Ponyo's credit with invoice 2's payments
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{creditWithOverpayment}}", "{{form2.total}}"] }
+    save: creditAfterVoid
+
+  - do: The Account Summary shows nothing owed and the credit with invoice 2's payments
+    by: script
+    snippet: hero.readAccountSummary
+    with: { owing: "0.00", credit: "{{creditAfterVoid}}" }
+
+  - do: Press More and Credit refund
+    by: script
+    snippet: hero.pressBillingButton
+    with: { button: More, item: Credit refund }
+
+  - do: Choose the provider Dr. Training Doctor
+    by: script
+    snippet: hero.chooseFormOption
+    with: { field: providerId, option: Dr. Training Doctor }
+
+  - do: Choose the payment type Cash
+    by: script
+    snippet: hero.chooseFormOption
+    with: { field: paymentMethodId, option: Cash }
+
+  - do: Type all of Ponyo's credit as the refund's amount
+    by: script
+    snippet: hero.fillFormAmount
+    with: { field: amount, amount: "{{creditAfterVoid}}" }
+
+  - do: Press Add, which saves the credit refund
+    by: script
+    snippet: hero.submitTransaction
+
+  - do: The billing list shows the credit refund of all of Ponyo's credit
+    by: script
+    snippet: hero.readTransaction
+    with: { kind: Credit refund, after: "{{overpaid.number}}", amount: "{{creditAfterVoid}}" }
+    save: refund
+
+  - do: The Account Summary shows nothing owed and no credit
+    by: script
+    snippet: hero.readAccountSummary
+    with: { owing: "0.00", credit: "0.00" }
+
+  - do: The Period Summary report for today lists invoice 1 for Curve Dental with its total
+    by: script
+    snippet: hero.readPeriodSummaryRow
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      kind: Invoice
+      number: "{{invoice1.number}}"
+      patient: Workflow, Ponyo
+      clinic: Curve Dental
+      amount: "{{form1.total}}"
+    save: invoice1Row
+
+  - do: The report lists the debit adjustment as 10.00
+    by: script
+    snippet: hero.readPeriodSummaryRow
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      kind: Adjustment
+      number: "{{debit.number}}"
+      note: Debit Adjustment
+      patient: Workflow, Ponyo
+      clinic: Curve Dental
+      amount: "10.00"
+    save: debitRow
+
+  - do: The report lists the credit adjustment as 5.00 off
+    by: script
+    snippet: hero.readPeriodSummaryRow
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      kind: Adjustment
+      number: "{{credit.number}}"
+      note: Credit Adjustment
+      patient: Workflow, Ponyo
+      clinic: Curve Dental
+      amount: "-5.00"
+    save: creditRow
+
+  - do: The report lists invoice 3 for Second Clinic with its total
+    by: script
+    snippet: hero.readPeriodSummaryRow
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      kind: Invoice
+      number: "{{invoice3.number}}"
+      patient: Workflow, Ponyo
+      clinic: Second Clinic
+      amount: "{{form3.total}}"
+    save: invoice3Row
+
+  - do: The report lists the deposit of 60.00 for Second Clinic, where the admin worked
+    by: script
+    snippet: hero.readPeriodSummaryRow
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      kind: Deposit
+      number: "{{deposit.number}}"
+      note: Cash
+      patient: Workflow, Ponyo
+      clinic: Second Clinic
+      amount: "60.00"
+    save: depositRow
+
+  - do: The report lists the credit refund as money that left the practice
+    by: script
+    snippet: hero.readPeriodSummaryRow
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      kind: Credit refund
+      number: "{{refund.number}}"
+      note: Cash
+      patient: Workflow, Ponyo
+      clinic: Second Clinic
+      amount: "-{{creditAfterVoid}}"
+    save: refundRow
+
+  - do: Work out Curve Dental's production with invoice 1
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{curveBefore.production}}", "{{form1.total}}"] }
+    save: curveProduction
+
+  - do: Work out Curve Dental's adjustments with the debit of 10.00 and the credit of 5.00
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{curveBefore.adjustments}}", "10.00", "-5.00"] }
+    save: curveAdjustments
+
+  - do: The report's totals for Curve Dental grew by invoice 1 and by both adjustments
+    by: script
+    snippet: hero.readReportTotals
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      section: Totals by clinic
+      row: Curve Dental
+      production: "{{curveProduction}}"
+      adjustments: "{{curveAdjustments}}"
+    save: curveAfter
+
+  - do: Work out Second Clinic's production with invoice 3; the voided invoice 2 adds nothing
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{secondBefore.production}}", "{{form3.total}}"] }
+    save: secondProduction
+
+  - do: Work out Second Clinic's deposits with the deposit of 60.00
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{secondBefore.deposits}}", "60.00"] }
+    save: secondDeposits
+
+  - do: Work out Second Clinic's overpayments with the 15.00 and with invoice 2's payments
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{secondBefore.overpayments}}", "15.00", "{{form2.total}}"] }
+    save: secondOverpayments
+
+  - do: Work out Second Clinic's credit refunds with the refund of all of Ponyo's credit
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{secondBefore.creditRefunds}}", "-{{creditAfterVoid}}"] }
+    save: secondRefunds
+
+  - do: The report's totals for Second Clinic grew by invoice 3, the deposit, the overpayments and the credit refund
+    by: script
+    snippet: hero.readReportTotals
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      section: Totals by clinic
+      row: Second Clinic
+      production: "{{secondProduction}}"
+      deposits: "{{secondDeposits}}"
+      overpayments: "{{secondOverpayments}}"
+      creditRefunds: "{{secondRefunds}}"
+    save: secondAfter
+
+  - do: Work out the provider's debit adjustments with the 10.00
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{doctorBefore.debitAdjustment}}", "10.00"] }
+    save: doctorDebit
+
+  - do: Work out the provider's credit adjustments with the 5.00
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{doctorBefore.creditAdjustment}}", "-5.00"] }
+    save: doctorCredit
+
+  - do: The report's totals for Dr. Training Doctor grew by the debit and the credit adjustment
+    by: script
+    snippet: hero.readReportTotals
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      section: Totals by provider of service
+      row: Dr. Training Doctor
+      debitAdjustment: "{{doctorDebit}}"
+      creditAdjustment: "{{doctorCredit}}"
+    save: doctorAfter
+
+  - do: Work out Curve Dental's production in the Production Summary report with invoice 1
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{curveProducedBefore.production}}", "{{form1.total}}"] }
+    save: curveProduced
+
+  - do: The Production Summary report's production for Curve Dental grew by invoice 1
+    by: script
+    snippet: hero.readReportTotals
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      report: Production Summary
+      section: Production by clinic
+      row: Curve Dental
+      production: "{{curveProduced}}"
+    save: curveProducedAfter
+
+  - do: Work out Second Clinic's production in the Production Summary report with invoice 3
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{secondProducedBefore.production}}", "{{form3.total}}"] }
+    save: secondProduced
+
+  - do: The Production Summary report's production for Second Clinic grew by invoice 3 and not by the voided invoice 2
+    by: script
+    snippet: hero.readReportTotals
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      report: Production Summary
+      section: Production by clinic
+      row: Second Clinic
+      production: "{{secondProduced}}"
+    save: secondProducedAfter
+
+  - do: Work out the month's line items with the two of invoice 1 and the one of invoice 3; the voided invoice 2 adds none
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{monthBefore.procedures}}", "3"] }
+    save: monthProcedures
+
+  - do: Work out the month's cost with invoice 1 and invoice 3
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{monthBefore.cost}}", "{{form1.total}}", "{{form3.total}}"] }
+    save: monthCost
+
+  - do: The Production by Day this Month report counts three more line items and the cost of invoice 1 and invoice 3
+    by: script
+    snippet: hero.readProductionByDay
+    with: { heroUrl: "{{target.heroUrl}}", procedures: "{{monthProcedures}}", cost: "{{monthCost}}" }
+    save: monthAfter

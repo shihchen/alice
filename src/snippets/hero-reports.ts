@@ -1,5 +1,5 @@
 import { allowed, snippet, text } from './registry.js';
-import { need, pageOf, squeeze, until } from './page.js';
+import { need, pageOf, shows, squeeze, until } from './page.js';
 
 type Args = Record<string, unknown>;
 
@@ -47,5 +47,60 @@ snippet('hero.readPeriodSummaryRow', 'Run Hero\'s Period Summary report for toda
     const ask = ['kind', 'number', 'note', 'after', 'patient', 'provider', 'clinic', 'amount'].filter((key) => optional(args, key) !== '').map((key) => `${key} ${optional(args, key)}`).join(', ');
     throw new Error(`the Period Summary report lists no transaction with ${ask}; the report lists ${shown.length === 0 ? 'no transaction' : shown.slice(-8).join('; ')}`);
   }
+  return { value: got.last };
+});
+
+const camel = (heading: string): string => heading.toLowerCase().replace(/[^a-z0-9]+(.)?/g, (_all, next: string | undefined) => (next ?? '').toUpperCase());
+
+const REPORTS: Record<string, string> = { 'Period Summary': 'period_summary', 'Production Summary': 'production_summary' }; // PeriodSummaryReportModule.php navigateTo
+
+snippet('hero.readReportTotals', 'Run one of Hero\'s financial reports for today and read one row of a totals section, such as the totals of one clinic or of one provider. The totals cover every transaction of the day, so read the row before and after the run\'s own transactions and compare. A payment or a refund is a negative amount. with: heroUrl, report ("Period Summary", which is the default, or "Production Summary"), section (the section\'s caption, such as "Totals by clinic", "Totals by provider of service" or "Production by clinic"), row (the clinic\'s or the provider\'s name), and any column to check by its heading in camel case, such as production, adjustments, payments, overpayments, paymentRefunds, deposits, creditRefunds, as. saves: every column of the row by its heading in camel case', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  const report = optional(args, 'report') || 'Period Summary';
+  if (!REPORTS[report]) throw new Error(`"report" is one of ${Object.keys(REPORTS).join(', ')}`);
+  await page.goto(`${allowed(text(args, 'heroUrl')).replace(/#.*$/, '').replace(/\/+$/, '')}/reporting/${REPORTS[report]}`);
+  await need(page.locator(`//*[@class="canned-report-page-container" and .//*[@class="reporting-title-label" and text()="${report}"]]`).first(), 60_000, `Hero showed no ${report} report within 60 seconds`);
+  await page.locator(`//button[contains(normalize-space(.),'Run report')]`).first().click();
+  const section = text(args, 'section');
+  const table = page.locator(`//*[(@class="table-caption" or @class="section-title") and normalize-space(text())="${section.replace(/"/g, '')}"]/following-sibling::*[@class="total-table"][1]`).first(); // PeriodSummaryReportModule.php xpathForTotalsByClinicRows
+  const read = () => table.evaluate((root) => {
+    const cells = (row: Element, kind: string) => Array.from(row.querySelectorAll(`:scope > .${kind}`)).map((cell) => {
+      const words = (cell.textContent ?? '').split(/\s+/).filter(Boolean).join(' ');
+      return cell.querySelector('.negative-currency') && words !== '' ? `-${words}` : words;
+    });
+    const head = root.querySelector(':scope > .data-row');
+    return { headings: head ? cells(head, 'heading-cell') : [], rows: Array.from(root.querySelectorAll('.table-body .data-row')).map((row) => cells(row, 'data-cell')) };
+  }).catch(() => ({ headings: [] as string[], rows: [] as string[][] }));
+  // A day without a transaction at the clinic has no row yet, and every total of that clinic is then nothing.
+  const got = await until(read, (now) => now.headings.length > 1, 60_000, 1_000);
+  if (!got.ok) throw new Error(`the ${report} report shows no section "${section}"`);
+  const row = got.last.rows.find((cells) => cells[0] === text(args, 'row'));
+  const value: Record<string, string> = {};
+  got.last.headings.slice(1).forEach((heading, i) => { value[camel(heading)] = row && row[i + 1] ? money(row[i + 1]) : '0.00'; });
+  for (const key of Object.keys(value)) {
+    if (optional(args, key) !== '' && money(optional(args, key)) !== value[key]) throw new Error(`${text(args, 'row')}'s ${key} in "${section}" is ${value[key]}; the step wants ${money(optional(args, key))}`);
+  }
+  return { value };
+});
+
+snippet('hero.readProductionByDay', 'Open "Production by Day this Month" in the Financial Reports of Hero\'s Reports module and read the report\'s footer: the month\'s number of billed line items and their cost in all. The footer covers every invoice of the month, so read it before and after the run\'s own invoices and compare. with: heroUrl, procedures (a count), cost (an amount; the step fails on another value), as. saves: days (the days with production), procedures, cost', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  await page.goto(`${allowed(text(args, 'heroUrl')).replace(/#.*$/, '').replace(/\/?$/, '/')}#/main/reports/reports`); // ReportsModule.php navigateTo
+  const group = page.locator('#reports_layout_left, body').first().getByText('Financial Reports', { exact: true }).first();
+  await need(group, 60_000, 'Hero showed no Financial Reports group in its Reports module within 60 seconds');
+  const report = page.locator('.report-list-row-title').filter({ hasText: /^Production by Day this Month$/ }).first();
+  if (!(await shows(report, 2_000))) await group.click();
+  await need(report, 15_000, 'the Financial Reports group lists no "Production by Day this Month"');
+  await report.click();
+  const wanted = { procedures: optional(args, 'procedures'), cost: optional(args, 'cost') === '' ? '' : money(optional(args, 'cost')) };
+  const read = async () => {
+    const cells = (await page.locator('#grid .dataGridFooterRow td').allInnerTexts()).map(squeeze);
+    // The footer counts under the first two columns and adds up under Cost; a month without an invoice has an empty footer.
+    return { days: cells[0] ?? '', procedures: cells[1] ?? '', cost: cells[3] ? money(cells[3]) : '' };
+  };
+  const got = await until(read, (now) => now.cost !== '' && (wanted.procedures === '' || Number(now.procedures) === Number(wanted.procedures)) && (wanted.cost === '' || now.cost === wanted.cost), 60_000, 1_000);
+  if (got.last.cost === '') throw new Error('the Production by Day this Month report showed no footer with a cost within 60 seconds');
+  if (wanted.procedures !== '' && Number(got.last.procedures) !== Number(wanted.procedures)) throw new Error(`the report counts ${got.last.procedures} line items this month; the step wants ${Number(wanted.procedures)}`);
+  if (wanted.cost !== '' && got.last.cost !== wanted.cost) throw new Error(`the report's cost this month is ${got.last.cost}; the step wants ${wanted.cost}`);
   return { value: got.last };
 });

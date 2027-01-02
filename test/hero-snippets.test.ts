@@ -47,6 +47,7 @@ const run = runner(session);
 beforeAll(async () => {
   stub = await Stub.start((r) => {
     if (r.method === 'POST') return r.body.p === 'right' ? { json: {} } : { status: 401, json: { errorCode: 'incorrect_credentials' } };
+    if (r.path === '/cheetah/practice') return { json: { ianaTimeZone: 'Pacific/Kiritimati' } };
     if (r.path === '/hero/') return { html: LOGIN('/landed/') };
     if (r.path === '/hero-mfa/') return { html: LOGIN('/mfa/') };
     if (r.path === '/landed/') return { html: HERO };
@@ -65,7 +66,10 @@ afterAll(async () => {
 describe('Hero and sign-in snippets', () => {
   it('signs in, closes the startup dialog and picks the clinic by its whole name', async () => {
     const out = await run('hero.signIn', { heroUrl: `${stub.url}/hero`, username: 'maria', password: 'right', clinic: 'North' });
-    expect(out.value).toEqual({ closed: ['computer warning'], choseClinic: true, alreadySignedIn: false });
+    // Kiritimati is 14 hours ahead of UTC, so no test machine shares its clock.
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Pacific/Kiritimati', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    expect(out.value).toEqual({ closed: ['computer warning'], choseClinic: true, alreadySignedIn: false, timeZone: 'Pacific/Kiritimati', today });
+    expect(await (await session.page()).evaluate(() => new Date().getTimezoneOffset())).toBe(-840);
     expect(await (await session.page()).title()).toBe('clinic north');
     expect(stub.seen.find((s) => s.method === 'POST')!.body).toEqual({ u: 'maria', p: 'right' });
     expect((await run('hero.waitForSchedule')).value.columns).toBe(3);
@@ -73,7 +77,7 @@ describe('Hero and sign-in snippets', () => {
 
   it('takes a window that kept its sign-in, with no sign-in page shown', async () => {
     const out = await run('hero.signIn', { heroUrl: `${stub.url}/landed`, username: 'maria', password: 'right', clinic: 'North' });
-    expect(out.value).toEqual({ closed: ['computer warning'], choseClinic: true, alreadySignedIn: true });
+    expect(out.value).toMatchObject({ closed: ['computer warning'], choseClinic: true, alreadySignedIn: true, timeZone: 'Pacific/Kiritimati' });
   });
 
   it('reports a refused sign-in with the page\'s words and without the password', async () => {

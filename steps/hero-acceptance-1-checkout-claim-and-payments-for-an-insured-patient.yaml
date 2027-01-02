@@ -5,12 +5,6 @@ needs:
   data: flossie workflow-data (Kiki Workflow with a policy on Workflow Plan, which pays 80 percent of every procedure)
 covers: [HERO-144836]
 steps:
-  - do: Take today for the visit
-    by: script
-    snippet: make.date
-    with: { days: 0 }
-    save: day
-
   - do: Sign in to Hero as an administrator who works at Curve Dental
     by: script
     snippet: hero.signIn
@@ -22,6 +16,13 @@ steps:
     then: [person]
     why: a sign-in that asks for an emailed code needs the tester's own mailbox
     expect: Does the window show Hero's schedule, signed in at Curve Dental?
+    save: hero
+
+  - do: Take the practice's own today for the visit, which is yesterday on a machine east of the practice just after its midnight
+    by: script
+    snippet: make.date
+    with: { from: "{{hero.today}}", days: 0 }
+    save: day
 
   - do: Find the patient Kiki Workflow
     by: script
