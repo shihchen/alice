@@ -16,12 +16,16 @@ steps:
     then: [person]
     why: a sign-in that asks for an emailed code needs the tester's own mailbox
     expect: Does the window show Hero's schedule, signed in at Curve Dental?
-    save: hero
+
+  - do: Keep the practice's time zone in the window and read the practice's date, because Hero's server refuses a payment dated after the practice's own today
+    by: script
+    snippet: hero.keepPracticeTime
+    save: clock
 
   - do: Take the practice's own today for the visit, which is yesterday on a machine east of the practice just after its midnight
     by: script
     snippet: make.date
-    with: { from: "{{hero.today}}", days: 0 }
+    with: { from: "{{clock.today}}", days: 0 }
     save: day
 
   - do: Find the patient Kiki Workflow

@@ -229,9 +229,11 @@ async function entry(page: Page, args: Args, timeoutMs = 20_000): Promise<Entry 
   return found.last.reduce((a, b) => (Number(b.number) > Number(a.number) ? b : a));
 }
 
-snippet('hero.readTransaction', 'Read one row of the patient\'s billing list, such as an adjustment, a payment or a refund. A payment or a credit is a negative amount. with: kind (the row\'s name before the number: Invoice, Adjustment, "Patient payment", "Insurance payment"), number (the newest row of the kind when absent), after (a transaction number; the row must be above it, which proves that the row is new), details (such as "Debit Adjustment" or "Ponyo Workflow Visa"), amount, balance (the running balance; the step fails on another value), as. saves: kind, number, details, amount, balance', async (ctx, args) => {
+snippet('hero.readTransaction', 'Read one row of the patient\'s billing list, such as an adjustment, a payment or a refund. A payment or a credit is a negative amount. with: kind (the row\'s name before the number: Invoice, Adjustment, "Patient payment", "Insurance payment"), number (the newest row of the kind when absent), after (a transaction number; the row must be above it, which proves that the row is new), details (such as "Debit Adjustment" or "Ponyo Workflow Visa"), amount, balance (the running balance; the step fails on another value), as, timeoutMs (15000). saves: kind, number, details, amount, balance', async (ctx, args) => {
   const page = await pageOf(ctx, args);
-  const row = await entry(page, args);
+  // A void or a payment redraws a row a moment after the row first shows, so the wanted values get time to arrive.
+  const fits = (now: Entry) => (optional(args, 'details') === '' || now.details === optional(args, 'details')) && (['amount', 'balance'] as const).every((key) => optional(args, key) === '' || now[key] === money(optional(args, key)));
+  const row = (await until(() => entry(page, args), fits, ms(args, 15_000), 1_000)).last;
   const what = `${row.kind} #${row.number}`;
   expectText(args, 'details', row.details, `${what}'s details`);
   expectAmount(args, 'amount', row.amount, `${what}'s amount`);
@@ -299,18 +301,27 @@ snippet('hero.answerOverpayment', 'Answer Hero\'s Overpayment dialog, which open
   return { value: { amount, option } };
 });
 
+// Hero fills the summary after the list, and a patient without credit has no credit sentence at all,
+// so a reading counts once the Total row is there and two readings a second apart agree.
+async function account(page: Page): Promise<{ owing: string; credit: string }> {
+  const summary = page.locator('xpath=//*[normalize-space(text())="Account Summary"]/ancestor::*[3]').first();
+  const read = async () => {
+    const shown = squeeze(await summary.innerText().catch(() => ''));
+    const totals = /Total ((?:\(?\$[\d,.]+\)? ?){5})/.exec(shown.replace(/^.*Other Insurance/, ''))?.[1].trim().split(' ') ?? [];
+    return totals.length === 5 ? `${money(totals[4])} ${money(/credit balance of (\$[\d,.]+\d)/.exec(shown)?.[1] ?? '0')}` : '';
+  };
+  let last = '';
+  const settled = await until(read, (now) => { const same = now !== '' && now === last; last = now; return same; }, 20_000, 1_000);
+  if (!settled.ok) throw new Error('the Billing page shows no settled Account Summary with a Total row');
+  const [owing, held] = settled.last.split(' ');
+  return { owing, credit: held };
+}
+
 snippet('hero.readAccountSummary', 'Read the Account Summary under the patient\'s billing list: what the account owes in all, and the credit that the patient holds. with: owing, credit (amounts; the step fails on another amount), as, timeoutMs (15000). saves: owing, credit (0.00 for a patient without credit)', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await need(transactions(page), 30_000, 'the window shows no billing list; open the patient\'s Billing page first');
-  const summary = page.locator('xpath=//*[normalize-space(text())="Account Summary"]/ancestor::*[3]').first();
-  const read = async () => {
-    const shown = squeeze(await summary.innerText());
-    const totals = /Total ((?:\(?\$[\d,.]+\)? ?){5})/.exec(shown.replace(/^.*Other Insurance/, ''))?.[1].trim().split(' ') ?? [];
-    return { owing: totals.length === 5 ? money(totals[4]) : '', credit: money(/credit balance of (\$[\d,.]+\d)/.exec(shown)?.[1] ?? '0') };
-  };
   const wanted = (['owing', 'credit'] as const).filter((key) => optional(args, key) !== '');
-  const got = await until(read, (now) => now.owing !== '' && wanted.every((key) => now[key] === money(optional(args, key))), ms(args, 15_000), 1_000);
-  if (got.last.owing === '') throw new Error('the Billing page shows no Account Summary with a Total row');
+  const got = await until(() => account(page), (now) => wanted.every((key) => now[key] === money(optional(args, key))), ms(args, 15_000), 500);
   expectAmount(args, 'owing', got.last.owing, 'what the account owes in the Account Summary');
   expectAmount(args, 'credit', got.last.credit, 'the patient\'s credit');
   return { value: got.last };
@@ -423,8 +434,7 @@ snippet('hero.choosePaymentType', 'Choose the payment type in the open payment f
 });
 
 async function credit(page: Page): Promise<string> {
-  const summary = page.locator('xpath=//*[normalize-space(text())="Account Summary"]/ancestor::*[3]').first();
-  return money(/credit balance of (\$[\d,.]+\d)/.exec(squeeze(await summary.innerText().catch(() => '')))?.[1] ?? '0');
+  return (await account(page)).credit;
 }
 
 snippet('hero.settleBilling', 'Bring the open Billing page\'s account back to nothing owed and no credit, so that a run starts from a clean account after an earlier run stopped halfway: void every invoice that still owes money, then refund the patient\'s credit in cash, from each provider who holds a part of that credit. with: as. saves: voided (the invoice numbers), refunded (the amount; 0.00 when the patient held no credit)', async (ctx, args) => {

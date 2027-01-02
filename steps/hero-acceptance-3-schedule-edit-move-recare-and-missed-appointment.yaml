@@ -29,6 +29,11 @@ steps:
     why: a sign-in that asks for an emailed code needs the tester's own mailbox
     expect: Does the window show Hero's schedule, signed in at Curve Dental?
 
+  - do: Keep the practice's time zone in the window and read the practice's date, because Hero's server refuses a payment dated after the practice's own today
+    by: script
+    snippet: hero.keepPracticeTime
+    save: clock
+
   - do: Find the patient Totoro Workflow
     by: script
     snippet: hero.findPatient

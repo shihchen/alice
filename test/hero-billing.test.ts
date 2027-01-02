@@ -106,8 +106,8 @@ const canned = (title: string, tables: string) => `<div class="canned-report-pag
 const PERIOD_TOTALS = canned('Period Summary', totals('Totals by clinic', 'table-caption', ['Clinic', 'Production', 'Payments', 'Credit refunds'], [['Curve Dental', '$1,882.00', '-$809.00', '-$100.00'], ['Second Clinic', '$35.00', '-$85.00', '$0.00']]));
 const PRODUCTION = canned('Production Summary', totals('Production by provider of service', 'section-title', ['Provider of service', 'Production'], [['Dr. Training Doctor', '$1,064.00']]) + totals('Production by clinic', 'section-title', ['Clinic', 'Production'], [['Curve Dental', '$994.00']]));
 const BY_DAY = `<div id="reports_layout_left"><div onclick="reports.style.display=''">Financial Reports</div><div id="reports" style="display:none"><span class="report-list-row-title">Production by Day this Month</span><span>X</span></div></div>
-  <div id="grid"><table><tr class="dataGridRow dataGridHeaderRow"><td>Billing Date</td><td>Procedure Name</td><td>Procedure Code</td><td>Cost</td></tr></table><table><tr class="dataGridRow dataGridFooterRow" id="footer"></tr></table></div>
-  <script>document.querySelector('.report-list-row-title').onclick = () => { footer.innerHTML = '<td>2</td><td>25</td><td></td><td>$1,211.00</td>'; };</script>`;
+  <span dojoattachpoint="reportName" id="shownReport"></span><div id="grid"><table><tr class="dataGridRow dataGridHeaderRow"><td>Billing Date</td><td>Procedure Name</td><td>Procedure Code</td><td>Cost</td></tr></table><table><tr class="dataGridRow dataGridFooterRow" id="footer"></tr></table></div>
+  <script>document.querySelector('.report-list-row-title').onclick = () => { shownReport.textContent = 'Production by Day this Month'; footer.innerHTML = '<td>2</td><td>25</td><td></td><td>$1,211.00</td>'; };</script>`;
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -228,5 +228,6 @@ describe('Hero billing snippets', () => {
 
   it('reads the month\'s line items and cost from the footer of Production by Day', async () => {
     expect((await run('hero.readProductionByDay', { heroUrl: `${stub.url}/reports`, procedures: '25.00', cost: '1211.00' })).value).toEqual({ days: '2', procedures: '25', cost: '1211.00' });
+    expect(await failure(run('hero.readReportTotals', { heroUrl: `${stub.url}/totals`, section: 'Totals by clinic', row: 'Curve Dental', deposit: '60.00' }))).toBe('"Totals by clinic" has no column deposit; its columns are production, payments, creditRefunds');
   }, 90_000);
 });

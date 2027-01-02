@@ -16,7 +16,11 @@ steps:
     then: [person]
     why: a sign-in that asks for an emailed code needs the tester's own mailbox
     expect: Does the window show Hero's schedule, signed in at Curve Dental?
-    save: hero
+
+  - do: Keep the practice's time zone in the window and read the practice's date, because Hero's server refuses a payment dated after the practice's own today
+    by: script
+    snippet: hero.keepPracticeTime
+    save: clock
 
   - do: Find the patient Ponyo Workflow
     by: script
@@ -637,7 +641,13 @@ steps:
     with: { amounts: ["{{curveBefore.adjustments}}", "10.00", "-5.00"] }
     save: curveAdjustments
 
-  - do: The report's totals for Curve Dental grew by invoice 1 and by both adjustments
+  - do: Work out Curve Dental's payments with the account payment's part for invoice 1; the voided Visa payment adds nothing
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{curveBefore.payments}}", "-{{afterCredit}}"] }
+    save: curvePayments
+
+  - do: The report's totals for Curve Dental grew by invoice 1, by both adjustments and by the payment that stands
     by: script
     snippet: hero.readReportTotals
     with:
@@ -646,6 +656,7 @@ steps:
       row: Curve Dental
       production: "{{curveProduction}}"
       adjustments: "{{curveAdjustments}}"
+      payments: "{{curvePayments}}"
     save: curveAfter
 
   - do: Work out Second Clinic's production with invoice 3; the voided invoice 2 adds nothing
@@ -672,7 +683,13 @@ steps:
     with: { amounts: ["{{secondBefore.creditRefunds}}", "-{{creditAfterVoid}}"] }
     save: secondRefunds
 
-  - do: The report's totals for Second Clinic grew by invoice 3, the deposit, the overpayments and the credit refund
+  - do: Work out Second Clinic's payments with all that paid invoice 2 and with the cash for invoice 3
+    by: script
+    snippet: make.sum
+    with: { amounts: ["{{secondBefore.payments}}", "-{{form2.total}}", "-{{overpayment}}"] }
+    save: secondPayments
+
+  - do: The report's totals for Second Clinic grew by the payments and by invoice 3, the deposit, the overpayments and the credit refund
     by: script
     snippet: hero.readReportTotals
     with:
@@ -683,6 +700,7 @@ steps:
       deposits: "{{secondDeposits}}"
       overpayments: "{{secondOverpayments}}"
       creditRefunds: "{{secondRefunds}}"
+      payments: "{{secondPayments}}"
     save: secondAfter
 
   - do: Work out the provider's debit adjustments with the 10.00

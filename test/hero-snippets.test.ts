@@ -68,16 +68,17 @@ describe('Hero and sign-in snippets', () => {
     const out = await run('hero.signIn', { heroUrl: `${stub.url}/hero`, username: 'maria', password: 'right', clinic: 'North' });
     // Kiritimati is 14 hours ahead of UTC, so no test machine shares its clock.
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Pacific/Kiritimati', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    expect(out.value).toEqual({ closed: ['computer warning'], choseClinic: true, alreadySignedIn: false, timeZone: 'Pacific/Kiritimati', today });
-    expect(await (await session.page()).evaluate(() => new Date().getTimezoneOffset())).toBe(-840);
+    expect(out.value).toEqual({ closed: ['computer warning'], choseClinic: true, alreadySignedIn: false });
     expect(await (await session.page()).title()).toBe('clinic north');
     expect(stub.seen.find((s) => s.method === 'POST')!.body).toEqual({ u: 'maria', p: 'right' });
     expect((await run('hero.waitForSchedule')).value.columns).toBe(3);
+    expect((await run('hero.keepPracticeTime')).value).toEqual({ timeZone: 'Pacific/Kiritimati', today });
+    expect(await (await session.page()).evaluate(() => new Date().getTimezoneOffset())).toBe(-840);
   });
 
   it('takes a window that kept its sign-in, with no sign-in page shown', async () => {
     const out = await run('hero.signIn', { heroUrl: `${stub.url}/landed`, username: 'maria', password: 'right', clinic: 'North' });
-    expect(out.value).toMatchObject({ closed: ['computer warning'], choseClinic: true, alreadySignedIn: true, timeZone: 'Pacific/Kiritimati' });
+    expect(out.value).toEqual({ closed: ['computer warning'], choseClinic: true, alreadySignedIn: true });
   });
 
   it('reports a refused sign-in with the page\'s words and without the password', async () => {

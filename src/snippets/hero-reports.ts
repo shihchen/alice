@@ -77,6 +77,8 @@ snippet('hero.readReportTotals', 'Run one of Hero\'s financial reports for today
   const row = got.last.rows.find((cells) => cells[0] === text(args, 'row'));
   const value: Record<string, string> = {};
   got.last.headings.slice(1).forEach((heading, i) => { value[camel(heading)] = row && row[i + 1] ? money(row[i + 1]) : '0.00'; });
+  const unknown = Object.keys(args).filter((key) => !['heroUrl', 'report', 'section', 'row', 'as'].includes(key) && !(key in value));
+  if (unknown.length > 0) throw new Error(`"${section}" has no column ${unknown.join(', ')}; its columns are ${Object.keys(value).join(', ')}`);
   for (const key of Object.keys(value)) {
     if (optional(args, key) !== '' && money(optional(args, key)) !== value[key]) throw new Error(`${text(args, 'row')}'s ${key} in "${section}" is ${value[key]}; the step wants ${money(optional(args, key))}`);
   }
@@ -92,15 +94,21 @@ snippet('hero.readProductionByDay', 'Open "Production by Day this Month" in the 
   if (!(await shows(report, 2_000))) await group.click();
   await need(report, 15_000, 'the Financial Reports group lists no "Production by Day this Month"');
   await report.click();
+  await need(page.locator('[dojoattachpoint="reportName"]').filter({ hasText: 'Production by Day this Month' }).first(), 60_000, 'Hero did not open the Production by Day this Month report within 60 seconds');
   const wanted = { procedures: optional(args, 'procedures'), cost: optional(args, 'cost') === '' ? '' : money(optional(args, 'cost')) };
+  const finish = (shown: { days: string; procedures: string; cost: string }) => {
+    if (wanted.procedures !== '' && Number(shown.procedures) !== Number(wanted.procedures)) throw new Error(`the report counts ${shown.procedures} line items this month; the step wants ${Number(wanted.procedures)}`);
+    if (wanted.cost !== '' && shown.cost !== wanted.cost) throw new Error(`the report's cost this month is ${shown.cost}; the step wants ${wanted.cost}`);
+    return { value: shown };
+  };
   const read = async () => {
     const cells = (await page.locator('#grid .dataGridFooterRow td').allInnerTexts()).map(squeeze);
     // The footer counts under the first two columns and adds up under Cost; a month without an invoice has an empty footer.
     return { days: cells[0] ?? '', procedures: cells[1] ?? '', cost: cells[3] ? money(cells[3]) : '' };
   };
+  // A month without an invoice keeps an empty footer, which reads as nothing billed once the report had time to fill.
+  const filled = await until(read, (now) => now.cost !== '', 15_000, 1_000);
+  if (!filled.ok) return finish({ days: '0', procedures: '0', cost: '0.00' });
   const got = await until(read, (now) => now.cost !== '' && (wanted.procedures === '' || Number(now.procedures) === Number(wanted.procedures)) && (wanted.cost === '' || now.cost === wanted.cost), 60_000, 1_000);
-  if (got.last.cost === '') throw new Error('the Production by Day this Month report showed no footer with a cost within 60 seconds');
-  if (wanted.procedures !== '' && Number(got.last.procedures) !== Number(wanted.procedures)) throw new Error(`the report counts ${got.last.procedures} line items this month; the step wants ${Number(wanted.procedures)}`);
-  if (wanted.cost !== '' && got.last.cost !== wanted.cost) throw new Error(`the report's cost this month is ${got.last.cost}; the step wants ${wanted.cost}`);
-  return { value: got.last };
+  return finish(got.last);
 });
