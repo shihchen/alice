@@ -31,28 +31,46 @@ const rowOf = (page: Page, number: string): Locator =>
   page.locator(`//transaction-list//invoice-summary//*[contains(@class,'transaction-summary-component') and .//*[normalize-space(text())='Invoice #${number}']]`).first();
 
 // A step that names no invoice means the newest one, which holds the highest number wherever the list puts the row.
-async function invoiceRow(page: Page, number: string): Promise<Locator> {
+async function invoiceRow(page: Page, number: string, after = 0): Promise<Locator> {
   if (number !== '') {
     await need(rowOf(page, number), 30_000, `the billing list shows no invoice ${number}`);
     return rowOf(page, number);
   }
   const names = page.locator('transaction-list invoice-summary .transaction-name');
   const highest = async () => Math.max(0, ...(await names.allInnerTexts()).map((name) => Number(/^\s*Invoice #(\d+)/.exec(name)?.[1] ?? 0)));
-  const found = await until(highest, (n) => n > 0, 30_000);
-  if (!found.ok) throw new Error('the billing list shows no invoice');
+  const found = await until(highest, (n) => n > after, 30_000);
+  if (!found.ok) throw new Error(after === 0 ? 'the billing list shows no invoice' : `the billing list shows no invoice above number ${after}; the newest is ${found.last}`);
   return rowOf(page, String(found.last));
 }
 
 const amounts = async (labels: Locator): Promise<string[]> => (await labels.allInnerTexts()).map(money);
 
-snippet('hero.openBilling', 'Open one patient\'s Billing page in Hero and wait for the list of invoices and payments. with: patientId, as. unproven', async (ctx, args) => {
+snippet('hero.openBilling', 'Open one patient\'s Billing page in Hero and wait for the list of invoices and payments. with: patientId, as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await page.goto(`${new URL(page.url()).origin}/#/main/main_pane/billingPane/${word(args, 'patientId')}`); // BillingModule.cs NavigateToByIdAsync
   await need(transactions(page), 60_000, 'Hero showed no billing list within 60 seconds');
   await sleep(1_500);
 });
 
-snippet('hero.readInvoiceForm', 'Read the Add invoice form that Hero opens after Check Out: the line items and the Total row. with: lineItems (a list; the step fails when a named item is absent), insurance, patient, total (amounts such as 20.00; the step fails on another amount), as. saves: items (a list of names), count, insurance, patient, total, owing. unproven', async (ctx, args) => {
+snippet('hero.readLastInvoiceNumber', 'Read the highest invoice number in the patient\'s billing list, for a later step that must tell a new invoice from the old ones. with: as. saves: number (0 for a list without an invoice)', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  await need(transactions(page), 30_000, 'the window shows no billing list; open the patient\'s Billing page first');
+  // The list fills in after the page opens, so the number is read once two readings agree.
+  const names = page.locator('transaction-list invoice-summary .transaction-name');
+  const highest = async () => Math.max(0, ...(await names.allInnerTexts()).map((name) => Number(/^\s*Invoice #(\d+)/.exec(name)?.[1] ?? 0)));
+  let last = -1;
+  const settled = await until(highest, (n) => { const same = n === last; last = n; return same; }, 10_000, 1_000);
+  return { value: { number: String(settled.last) } };
+});
+
+snippet('hero.startInvoice', 'Press Invoice on the patient\'s Billing page, which opens an empty Add invoice form with the Line item selector. with: as. unproven', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  await need(transactions(page), 30_000, 'the window shows no billing list; open the patient\'s Billing page first');
+  await page.locator('button').filter({ hasText: /^\s*(add_circle\s*)?Invoice\s*$/ }).first().click();
+  await need(page.locator('.invoice-create-component').first(), 30_000, 'the Invoice press opened no Add invoice form');
+});
+
+snippet('hero.readInvoiceForm', 'Read the Add invoice form that Hero opens after Check Out: the line items and the Total row. with: lineItems (a list; the step fails when a named item is absent), insurance, patient, total (amounts such as 20.00; the step fails on another amount), as. saves: items (a list of names), count, insurance, patient, total, owing', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const invoice = page.locator('.invoice-create-component').first(); // InvoiceCreateForm.cs
   await need(invoice, 60_000, 'Hero showed no Add invoice form within 60 seconds');
@@ -71,23 +89,28 @@ snippet('hero.readInvoiceForm', 'Read the Add invoice form that Hero opens after
   return { value: { items, count: items.length, insurance, patient, total, owing } };
 });
 
-snippet('hero.addInvoiceLineItem', 'Press "Line item" in an invoice form, search a procedure code or item name and choose the match. with: procedure (a code such as D1110, or an item name), as. unproven', async (ctx, args) => {
+snippet('hero.addInvoiceLineItem', 'Press "Line item" in an invoice form, search a procedure code or item name and choose the match. with: procedure (a code such as D1110, or an item name), as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const procedure = text(args, 'procedure');
   const rows = form(page).locator('.line-item-body .line-item-row');
   const before = await rows.count();
-  await form(page).locator('button.line-item-button').first().click();
-  const search = page.locator(`//div[@class='curveDialog procedureSearchDrawer']//input[@placeholder='Search']`).first(); // LineItemSearchDialog.cs XpathForSearchInput
-  await need(search, 15_000, 'the Line item press opened no search');
-  await search.pressSequentially(procedure, { delay: 60 });
-  const match = page.locator(`//div[contains(@class, 'procedureSearchResults') or contains(@class, 'search-result')]//span[contains(text(), "${procedure.replace(/"/g, '')}")]`).first();
-  await need(match, 15_000, `the line item search lists no ${procedure}`);
+  const selector = page.locator('.cdk-overlay-pane').filter({ hasText: 'Line item selector' }).last();
+  // A new invoice opens with the selector already up, and the selector covers the Line item button.
+  if (!(await shows(selector, 2_000))) await form(page).locator('button.line-item-button').first().click();
+  await need(selector, 15_000, 'the Line item press opened no Line item selector');
+  await selector.locator('input').first().pressSequentially(procedure, { delay: 60 });
+  // The selector lists every procedure at first, so the step waits for the list that the search narrowed.
+  await sleep(1_000);
+  const match = selector.getByText(procedure, { exact: false }).last();
+  await need(match, 15_000, `the Line item selector lists no ${procedure}`);
   await match.click();
+  await selector.locator('button').filter({ hasText: /^\s*Add\s*$/ }).last().click();
+  if (!(await gone(selector, 15_000))) throw new Error(`the Line item selector stayed open after ${procedure} was chosen`);
   const added = await until(() => rows.count(), (n) => n > before, 15_000);
   if (!added.ok) throw new Error(`the invoice form shows ${added.last} line item(s) after ${procedure} was chosen, as before`);
 });
 
-snippet('hero.submitTransaction', 'Press the button that saves the open billing form, such as Add on an invoice or a payment, and wait until the form closes. with: button (Add), as. unproven', async (ctx, args) => {
+snippet('hero.submitTransaction', 'Press the button that saves the open billing form, such as Add on an invoice or a payment, and wait until the form closes. with: button (Add), as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const button = optional(args, 'button') || 'Add';
   await need(form(page), 30_000, 'Hero shows no open billing form');
@@ -101,9 +124,9 @@ snippet('hero.submitTransaction', 'Press the button that saves the open billing 
   await need(transactions(page), 30_000, 'Hero showed no billing list after the form closed');
 });
 
-snippet('hero.readInvoice', 'Read one invoice in the billing list: what insurance owes, what the patient owes, the amount and the clinic. with: number (the newest invoice when absent), insurance, patient, amount (amounts; the step fails on another amount), clinic, as, timeoutMs (15000). saves: number, insurance, patient, amount, clinic, patientName. unproven', async (ctx, args) => {
+snippet('hero.readInvoice', 'Read one invoice in the billing list: what insurance owes, what the patient owes, the amount and the clinic. with: number (the newest invoice when absent), after (an invoice number; the newest invoice must be above it, which proves that the invoice is new), insurance, patient, amount (amounts; the step fails on another amount), clinic, as, timeoutMs (15000). saves: number, insurance, patient, amount, clinic, patientName', async (ctx, args) => {
   const page = await pageOf(ctx, args);
-  const row = await invoiceRow(page, optional(args, 'number'));
+  const row = await invoiceRow(page, optional(args, 'number'), Number(optional(args, 'after') || 0));
   const read = async () => {
     const name = squeeze(await row.locator('.transaction-name').first().innerText());
     // Hero takes the amount's button away once nothing is owed.
@@ -151,15 +174,15 @@ snippet('hero.pressInvoiceMenu', 'Open one invoice\'s menu in the billing list a
   if (optional(args, 'then') !== '') await pressMenuItem(items, text(args, 'then'));
 });
 
-snippet('hero.printClaim', 'Press Claims and "Print Claim" in one invoice\'s menu, which creates the claim and opens its paper form, and close that form. with: number (the newest invoice when absent), as. saves: claimId, contentType (application/pdf for a form that Hero made). unproven', async (ctx, args) => {
+snippet('hero.printClaim', 'Press Claims and "Print Claim" in one invoice\'s menu, which creates the claim and opens its paper form, and close that form. with: number (the newest invoice when absent), as. saves: claimId, contentType (application/pdf for a form that Hero made)', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const items = await openInvoiceMenu(page, optional(args, 'number'));
   await pressMenuItem(items, 'Claims');
   // Hero opens the form in a new tab, and the tab of a PDF has no page to read, so the proof is the answer that carries the form.
-  const printed = page.context().waitForEvent('response', { predicate: (r) => /\/claim\/printManual\/\d+/.test(r.url()), timeout: 60_000 });
+  const printed = page.context().waitForEvent('response', { predicate: (r) => /\/claim\/printManual\/\d+/.test(r.url()), timeout: 60_000 }).catch(() => undefined);
   const tab = page.context().waitForEvent('page', { timeout: 60_000 }).catch(() => undefined);
   await pressMenuItem(items, 'Print Claim');
-  const answer = await printed.catch(() => undefined);
+  const answer = await printed;
   if (!answer) throw new Error('Hero asked for no paper claim form within 60 seconds of the Print Claim press');
   await (await tab)?.close().catch(() => undefined);
   const contentType = (answer.headers()['content-type'] ?? '').split(';')[0];
@@ -174,7 +197,7 @@ snippet('hero.printClaim', 'Press Claims and "Print Claim" in one invoice\'s men
   return { value: { claimId: /\/claim\/printManual\/(\d+)/.exec(answer.url())![1], contentType } };
 });
 
-snippet('hero.readBillingClaim', 'Read one claim in the billing list, where Hero shows a claim under its invoice. with: claimId, carrier, status, tag (the step fails on another text), as. saves: claimId, carrier, status, tag, amount. unproven', async (ctx, args) => {
+snippet('hero.readBillingClaim', 'Read one claim in the billing list, where Hero shows a claim under its invoice. with: claimId, carrier, status, tag (the step fails on another text), as. saves: claimId, carrier, status, tag, amount', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const claim = page.locator(`//transaction-list//claim-summary[.//*[normalize-space(text())='Claim #${word(args, 'claimId')}']]`).first();
   await need(claim, 30_000, `the billing list shows no claim ${word(args, 'claimId')}`);
@@ -193,7 +216,7 @@ snippet('hero.readBillingClaim', 'Read one claim in the billing list, where Hero
   return { value };
 });
 
-snippet('hero.openInvoicePayment', 'Press what the patient or the insurance owes on one invoice, which opens the payment form. with: number (the newest invoice when absent), from (patient or insurance), as. saves: header. unproven', async (ctx, args) => {
+snippet('hero.openInvoicePayment', 'Press what the patient or the insurance owes on one invoice, which opens the payment form. with: number (the newest invoice when absent), from (patient or insurance), as. saves: header', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const from = text(args, 'from');
   if (from !== 'patient' && from !== 'insurance') throw new Error('"from" is patient or insurance');
@@ -206,7 +229,7 @@ snippet('hero.openInvoicePayment', 'Press what the patient or the insurance owes
 
 const field = (page: Page, name: string): Locator => form(page).locator(`[formcontrolname="${name}"]`).first();
 
-snippet('hero.readPaymentForm', 'Read the open payment form: its title, who pays, the payment type and the amount that Hero filled in. with: amount (the step fails on another amount), header, as. saves: header, from, paymentType, amount. unproven', async (ctx, args) => {
+snippet('hero.readPaymentForm', 'Read the open payment form: its title, who pays, the payment type and the amount that Hero filled in. with: amount (the step fails on another amount), header, as. saves: header, from, paymentType, amount', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await need(form(page), 30_000, 'Hero shows no open payment form');
   const selected = async (name: string) => squeeze(await field(page, name).locator('.mat-select-value-text, mat-select-trigger').first().innerText({ timeout: 2_000 }).catch(() => ''));
@@ -221,18 +244,43 @@ snippet('hero.readPaymentForm', 'Read the open payment form: its title, who pays
   return { value };
 });
 
-snippet('hero.choosePaymentType', 'Choose the payment type in the open payment form, such as Cash or "Insurance Check". with: type, as. unproven', async (ctx, args) => {
-  const page = await pageOf(ctx, args);
-  const type = text(args, 'type');
-  await field(page, 'paymentType').locator('mat-select').first().click(); // PaymentForm.cs XPathForPaymentTypeField
+async function chooseOption(page: Page, name: string, option: string, what: string): Promise<void> {
+  await need(field(page, name), 15_000, `the open billing form has no ${what} field`);
+  await field(page, name).locator('mat-select').first().click();
   const options = page.locator('.cdk-overlay-container mat-option');
-  const option = options.filter({ hasText: new RegExp(`^\\s*${type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`) }).first();
-  if (!(await shows(option, 10_000))) throw new Error(`the payment types offer no "${type}"; Hero offers ${(await options.allInnerTexts()).map(squeeze).join(', ')}`);
-  await option.click();
+  const wanted = options.filter({ hasText: new RegExp(`^\\s*${option.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`) }).first();
+  if (!(await shows(wanted, 10_000))) {
+    const offered = (await options.allInnerTexts()).map(squeeze).join(', ');
+    await page.keyboard.press('Escape');
+    throw new Error(`the ${what} field offers no "${option}"; Hero offers ${offered}`);
+  }
+  await wanted.click();
   await gone(options.first(), 5_000);
+}
+
+snippet('hero.chooseFormOption', 'Choose an option in one dropdown of the open billing form, named as Hero\'s page names the field: adjustmentTypeId, adjustByType, paymentType, payer or policy. with: field, option, as. unproven', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  await chooseOption(page, text(args, 'field'), text(args, 'option'), text(args, 'field'));
 });
 
-snippet('hero.readClaim', 'Open one patient\'s claims in Hero\'s Claims module and read the row of one claim. with: patientId, claimId, patient, clinic, payer, status, tag, date (2027-01-31; the step fails on another text), as. saves: date, patient, clinic, type, payer, status, tag. unproven', async (ctx, args) => {
+snippet('hero.fillFormAmount', 'Type an amount into one amount field of the open billing form, named as Hero\'s page names the field: paymentAmount, adjustByTypeValue or amount. with: field, amount (20.00), as. saves: amount (as the field shows the amount afterwards). unproven', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  const input = field(page, text(args, 'field')).locator('input').first();
+  await need(input, 15_000, `the open billing form has no ${text(args, 'field')} field`);
+  await input.click({ clickCount: 3 });
+  await input.pressSequentially(money(text(args, 'amount')), { delay: 40 });
+  // Hero takes the amount into the line items when the field loses the cursor.
+  await input.press('Tab');
+  await sleep(500);
+  return { value: { amount: money(await input.inputValue()) } };
+});
+
+snippet('hero.choosePaymentType', 'Choose the payment type in the open payment form, such as Cash or "Insurance Check". with: type, as', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  await chooseOption(page, 'paymentType', text(args, 'type'), 'payment type');
+});
+
+snippet('hero.readClaim', 'Open one patient\'s claims in Hero\'s Claims module and read the row of one claim. with: patientId, claimId, patient, clinic, payer, status, tag, date (2027-01-31; the step fails on another text), as. saves: date, patient, clinic, type, payer, status, tag', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await page.goto(`${new URL(page.url()).origin}/#/main/claim/claimManagement/${word(args, 'patientId')}`); // ClaimsModule.cs NavigateToAsync
   const id = `C-${word(args, 'claimId')}`;

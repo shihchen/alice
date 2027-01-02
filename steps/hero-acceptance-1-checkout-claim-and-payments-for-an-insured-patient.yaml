@@ -29,10 +29,10 @@ steps:
     with: { name: Kiki Workflow }
     save: patient
 
-  - do: Find the operatory Op 1 of Curve Dental
+  - do: Find the operatory Op 3 of Curve Dental
     by: script
     snippet: hero.findOperatory
-    with: { clinic: Curve Dental, operatory: Op 1 }
+    with: { clinic: Curve Dental, operatory: Op 3 }
     save: operatory
 
   - do: Find the dentist of Curve Dental
@@ -41,19 +41,29 @@ steps:
     with: { username: doctor }
     save: dentist
 
+  - do: Open Kiki's Billing page
+    by: script
+    snippet: hero.openBilling
+    with: { patientId: "{{patient.id}}" }
+
+  - do: Read the number of Kiki's newest invoice, so that a later step can tell this run's invoice from the old ones
+    by: script
+    snippet: hero.readLastInvoiceNumber
+    save: before
+
   - do: Delete the appointments that an earlier run left Kiki today and was not checked out
     by: script
     snippet: hero.deletePatientAppointments
     with: { patientId: "{{patient.id}}", dates: ["{{day}}"] }
     save: cleared
 
-  - do: Find a free half hour in Op 1 today
+  - do: Find a free quarter hour in Op 3 today
     by: script
     snippet: hero.findFreeTime
-    with: { operatoryId: "{{operatory.id}}", date: "{{day}}", from: "10:00", to: "15:00" }
+    with: { operatoryId: "{{operatory.id}}", date: "{{day}}", from: "10:00", to: "15:45", minutes: 15 }
     save: slot
 
-  - do: Book Kiki's appointment for that time in Op 1
+  - do: Book Kiki's appointment for that time in Op 3
     by: script
     snippet: hero.bookAppointment
     with:
@@ -62,6 +72,7 @@ steps:
       providerId: "{{dentist.id}}"
       date: "{{day}}"
       time: "{{slot.time}}"
+      minutes: 15
     save: appointment
 
   - do: Open the schedule on today
@@ -74,15 +85,15 @@ steps:
     snippet: hero.changeClinic
     with: { clinic: Curve Dental }
 
-  - do: Op 1 shows Kiki's appointment at the booked time
+  - do: Op 3 shows Kiki's appointment at the booked time
     by: script
     snippet: hero.waitForAppointment
-    with: { operatory: Op 1, patient: Kiki, time: "{{slot.time}}" }
+    with: { operatory: Op 3, patient: Kiki, time: "{{slot.time}}" }
 
   - do: Open Edit from the appointment's menu
     by: script
     snippet: hero.pressAppointmentMenu
-    with: { operatory: Op 1, patient: Kiki, time: "{{slot.time}}", item: Edit }
+    with: { operatory: Op 3, patient: Kiki, time: "{{slot.time}}", item: Edit }
 
   - do: Add the procedure D0120 to the appointment
     by: script
@@ -102,7 +113,7 @@ steps:
   - do: Press Check In in the appointment's menu
     by: script
     snippet: hero.pressAppointmentMenu
-    with: { operatory: Op 1, patient: Kiki, time: "{{slot.time}}", item: Check In }
+    with: { operatory: Op 3, patient: Kiki, time: "{{slot.time}}", item: Check In }
 
   - do: Hero shows the Saved toast after the check-in
     by: script
@@ -112,7 +123,7 @@ steps:
   - do: Press Check Out in the appointment's menu
     by: script
     snippet: hero.pressAppointmentMenu
-    with: { operatory: Op 1, patient: Kiki, time: "{{slot.time}}", item: Check Out }
+    with: { operatory: Op 3, patient: Kiki, time: "{{slot.time}}", item: Check Out }
 
   - do: Hero opens the Add invoice form with the procedure D0120
     by: script
@@ -140,28 +151,23 @@ steps:
     by: script
     snippet: hero.readInvoiceForm
     with: { lineItems: [D0120, D1110] }
-    save: form
+    save: fullForm
 
-  - do: Work out what the plan pays on the two procedures
+  - do: Work out what the plan pays on the two procedures, which Hero estimates when the invoice is created
     by: script
     snippet: make.insuranceSplit
-    with: { total: "{{form.total}}", percent: 80 }
-    save: split
-
-  - do: The form splits the new total between the insurance and Kiki as the plan says
-    by: script
-    snippet: hero.readInvoiceForm
-    with: { insurance: "{{split.insurance}}", patient: "{{split.patient}}" }
+    with: { total: "{{fullForm.total}}", percent: 80 }
+    save: fullSplit
 
   - do: Press Add, which creates the invoice
     by: script
     snippet: hero.submitTransaction
     with: { button: Add }
 
-  - do: The billing list shows the new invoice for Curve Dental with the form's amounts
+  - do: The billing list shows the new invoice for Curve Dental, split between the insurance and Kiki as the plan says
     by: script
     snippet: hero.readInvoice
-    with: { amount: "{{form.total}}", insurance: "{{form.insurance}}", patient: "{{form.patient}}", clinic: Curve Dental }
+    with: { after: "{{before.number}}", amount: "{{fullForm.total}}", insurance: "{{fullSplit.insurance}}", patient: "{{fullSplit.patient}}", clinic: Curve Dental }
     save: invoice
 
   - do: Print the invoice's claim, which creates the claim and opens its paper form
@@ -240,3 +246,41 @@ steps:
     by: script
     snippet: hero.readInvoice
     with: { number: "{{invoice.number}}", patient: "0.00", insurance: "0.00" }
+
+  - do: The Period Summary report for today lists the invoice with its total
+    by: script
+    snippet: hero.readPeriodSummaryRow
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      kind: Invoice
+      number: "{{invoice.number}}"
+      patient: Workflow, Kiki
+      clinic: Curve Dental
+      amount: "{{invoice.amount}}"
+    save: invoiceRow
+
+  - do: The report lists Kiki's cash payment with what Kiki owed
+    by: script
+    snippet: hero.readPeriodSummaryRow
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      kind: Payment
+      note: Cash
+      after: "{{invoice.number}}"
+      patient: Workflow, Kiki
+      clinic: Curve Dental
+      amount: "-{{invoice.patient}}"
+    save: patientPaymentRow
+
+  - do: The report lists the insurance's payment with what the insurance owed
+    by: script
+    snippet: hero.readPeriodSummaryRow
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      kind: Payment
+      note: "{{insurancePayment.paymentType}}"
+      after: "{{invoice.number}}"
+      patient: Workflow, Kiki
+      clinic: Curve Dental
+      amount: "-{{invoice.insurance}}"
+    save: insurancePaymentRow

@@ -187,6 +187,10 @@ snippet('hero.changeClinic', 'Choose another clinic in the clinic menu of Hero\'
   await page.locator(`//*[contains(@class,"logged-in-button")]//*[contains(@aria-hidden, "true") and text()="arrow_drop_down"]`).first().click(); // HeroAppBasePage.cs ClinicSelectorIconLocator
   await page.getByRole('menuitem', { name: clinic }).first().click(); // ClinicSelectCdkMenuDialog.cs
   await sleep(1_500);
+  const header = await until(async () => squeeze(await page.locator('.logged-in-button .clinic-name').first().innerText().catch(() => '')), (words) => words === clinic, 30_000);
+  if (!header.ok) throw new Error(`Hero's header shows ${header.last || 'no clinic'} after the change to ${clinic}`);
+  // The schedule redraws its operatories for the clinic; another page, such as Billing, has none to wait for.
+  if (!page.url().includes('/schedule')) return;
   const columns = await until(() => page.locator(`//*[contains(@class,'scheduleColumn')]`).count(), (n) => n > 0, 30_000);
   if (!columns.ok) throw new Error(`Hero showed no schedule column after the change to ${clinic}`);
 });

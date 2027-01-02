@@ -42,7 +42,9 @@ snippet('make.insuranceSplit', 'Work out what an insurance plan pays and what th
     if (!Number.isFinite(value) || value < 0) throw new Error(`"${key}" must be an amount such as 35.00`);
     return value;
   };
-  const total = number('total');
-  const insurance = Math.round(Math.max(0, total - number('deductible', 0)) * number('percent')) / 100;
-  return { value: { insurance: insurance.toFixed(2), patient: (total - insurance).toFixed(2) } };
+  // Whole cents keep a half cent from falling the wrong way, as 1.15 at 50 percent does in fractions.
+  const cents = (amount: number): number => Math.round(amount * 100);
+  const total = cents(number('total'));
+  const insurance = Math.round((Math.max(0, total - cents(number('deductible', 0))) * number('percent')) / 100);
+  return { value: { insurance: (insurance / 100).toFixed(2), patient: ((total - insurance) / 100).toFixed(2) } };
 });
