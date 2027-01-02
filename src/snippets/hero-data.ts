@@ -125,7 +125,7 @@ snippet('hero.addOverdueRecare', 'Give a patient one recare that was due some da
   return { value: { id, name, dueOn, reused: Boolean(held), deletedAppointment } };
 });
 
-snippet('hero.deletePatientAppointments', 'Clear the appointments that one patient has on the schedule on some days, in every clinic, so a run starts from empty days: delete each one, and hide a missed or cancelled one that Hero refuses to delete. with: patientId, dates (a list of days, each 2027-01-31), as. saves: deleted, hidden (lists of ids), count', async (ctx, args) => {
+snippet('hero.deletePatientAppointments', 'Clear the appointments that one patient has on the schedule on some days, in every clinic, so a run starts from empty days: delete each one, hide a missed or cancelled one that Hero refuses to delete, and keep a checked-out one, which Hero never removes. with: patientId, dates (a list of days, each 2027-01-31), as. saves: deleted, hidden, kept (lists of ids), count', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const patientId = word(args, 'patientId');
   const operatories: string[] = [];
@@ -134,6 +134,7 @@ snippet('hero.deletePatientAppointments', 'Clear the appointments that one patie
   }
   const deleted: string[] = [];
   const hidden: string[] = [];
+  const kept: string[] = [];
   for (const day of list(args, 'dates').map(date)) {
     // One day a call: Hero refuses a wide range with "Maximum date range exceeded".
     const events = rows(await call(page, 'GET', `/api/v2/suntory_calendar_event/operatory?startDate=${day}&endDate=${day}&minusOffset=0&plusOffset=0${operatories.join('')}`));
@@ -144,13 +145,39 @@ snippet('hero.deletePatientAppointments', 'Clear the appointments that one patie
         deleted.push(String(event.id));
         continue;
       }
+      // Hero keeps a checked-out appointment on the schedule for good; a later step names its own card by the time.
+      if (refused.includes('already been checked out')) {
+        kept.push(String(event.id));
+        continue;
+      }
       // Appointment.js _hideAppointment: Hero keeps a missed or cancelled appointment and takes the card off the schedule.
-      const kept = { type: 'Appointment', patient_id: event.patient_id, operatory_id: event.operatory_id, provider_id: event.provider_id, starttime_at: event.starttime_at, length: event.length, show_on_calendar: false };
-      await callText(page, 'PUT', `/appointment/${event.id}?startDate=${day}&endDate=${day}&forceSave=true`, { json: kept }).catch((e: Error) => {
+      const hiddenCopy = { type: 'Appointment', patient_id: event.patient_id, operatory_id: event.operatory_id, provider_id: event.provider_id, starttime_at: event.starttime_at, length: event.length, show_on_calendar: false };
+      await callText(page, 'PUT', `/appointment/${event.id}?startDate=${day}&endDate=${day}&forceSave=true`, { json: hiddenCopy }).catch((e: Error) => {
         throw new Error(`Hero refused to delete appointment ${event.id} (${refused}) and to hide the appointment (${e.message})`);
       });
       hidden.push(String(event.id));
     }
   }
-  return { value: { deleted, hidden, count: deleted.length + hidden.length } };
+  return { value: { deleted, hidden, kept, count: deleted.length + hidden.length } };
+});
+
+snippet('hero.findFreeTime', 'Find the first time on one day when an operatory has no appointment or block, for a step that books there. with: operatoryId, date (2027-01-31), from (10:00), to (15:00), minutes (30), as. saves: time (10:30)', async (ctx, args) => {
+  const page = await pageOf(ctx, args);
+  const day = date(word(args, 'date'));
+  const minutes = args.minutes === undefined ? 30 : Number(args.minutes);
+  const clock = (value: unknown, fallback: string): number => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(typeof value === 'string' ? value : fallback);
+    if (!m) throw new Error(`"${value}" is not a time; write hours and minutes as 14:30`);
+    return Number(m[1]) * 60 + Number(m[2]);
+  };
+  const taken = rows(await call(page, 'GET', `/api/v2/suntory_calendar_event/operatory?startDate=${day}&endDate=${day}&minusOffset=0&plusOffset=0&opIds[]=${word(args, 'operatoryId')}`))
+    .filter((event) => event.show_on_calendar !== false && /\d{2}:\d{2}/.test(String(event.starttime_at).slice(11, 16)))
+    .map((event) => {
+      const start = clock(String(event.starttime_at).slice(11, 16), '');
+      return { start, end: start + Number(event.length ?? 0) };
+    });
+  for (let start = clock(args.from, '10:00'); start + minutes <= clock(args.to, '15:00'); start += 15) {
+    if (taken.every((t) => start + minutes <= t.start || start >= t.end)) return { value: { time: `${Math.floor(start / 60)}:${String(start % 60).padStart(2, '0')}` } };
+  }
+  throw new Error(`the operatory has no free ${minutes} minutes on ${day}`);
 });

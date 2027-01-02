@@ -1,0 +1,219 @@
+name: Acceptance workflow 1, a front desk admin checks an insured patient in and out, invoices the visit, prints the claim and takes the patient's and the insurance's payments
+tags: [workflow, hero, billing, claims, insurance]
+needs:
+  browser: 1
+  data: flossie workflow-data (Kiki Workflow with a policy on Workflow Plan, which pays 80 percent of every procedure)
+covers: [HERO-144836]
+steps:
+  - do: Take today for the visit
+    by: script
+    snippet: make.date
+    with: { days: 0 }
+    save: day
+
+  - do: Sign in to Hero as an administrator who works at Curve Dental
+    by: script
+    snippet: hero.signIn
+    with:
+      heroUrl: "{{target.heroUrl}}"
+      username: "{{env.ALICE_HERO_USER}}"
+      password: "{{env.ALICE_HERO_PASSWORD}}"
+      clinic: Curve Dental
+    then: [person]
+    why: a sign-in that asks for an emailed code needs the tester's own mailbox
+    expect: Does the window show Hero's schedule, signed in at Curve Dental?
+
+  - do: Find the patient Kiki Workflow
+    by: script
+    snippet: hero.findPatient
+    with: { name: Kiki Workflow }
+    save: patient
+
+  - do: Find the operatory Op 1 of Curve Dental
+    by: script
+    snippet: hero.findOperatory
+    with: { clinic: Curve Dental, operatory: Op 1 }
+    save: operatory
+
+  - do: Find the dentist of Curve Dental
+    by: script
+    snippet: hero.findProvider
+    with: { username: doctor }
+    save: dentist
+
+  - do: Delete the appointments that an earlier run left Kiki today and was not checked out
+    by: script
+    snippet: hero.deletePatientAppointments
+    with: { patientId: "{{patient.id}}", dates: ["{{day}}"] }
+    save: cleared
+
+  - do: Find a free half hour in Op 1 today
+    by: script
+    snippet: hero.findFreeTime
+    with: { operatoryId: "{{operatory.id}}", date: "{{day}}", from: "10:00", to: "15:00" }
+    save: slot
+
+  - do: Book Kiki's appointment for that time in Op 1
+    by: script
+    snippet: hero.bookAppointment
+    with:
+      patientId: "{{patient.id}}"
+      operatoryId: "{{operatory.id}}"
+      providerId: "{{dentist.id}}"
+      date: "{{day}}"
+      time: "{{slot.time}}"
+    save: appointment
+
+  - do: Open the schedule on today
+    by: script
+    snippet: hero.openScheduleDay
+    with: { heroUrl: "{{target.heroUrl}}", date: "{{day}}" }
+
+  - do: Switch the schedule to Curve Dental
+    by: script
+    snippet: hero.changeClinic
+    with: { clinic: Curve Dental }
+
+  - do: Op 1 shows Kiki's appointment at the booked time
+    by: script
+    snippet: hero.waitForAppointment
+    with: { operatory: Op 1, patient: Kiki, time: "{{slot.time}}" }
+
+  - do: Open Edit from the appointment's menu
+    by: script
+    snippet: hero.pressAppointmentMenu
+    with: { operatory: Op 1, patient: Kiki, time: "{{slot.time}}", item: Edit }
+
+  - do: Add the procedure D0120 to the appointment
+    by: script
+    snippet: hero.addAppointmentLineItem
+    with: { procedure: D0120 }
+
+  - do: Press Update appointment
+    by: script
+    snippet: hero.saveAppointment
+    with: { button: update }
+
+  - do: Hero shows the Saved toast after the update
+    by: script
+    snippet: hero.waitForToast
+    with: { text: Saved }
+
+  - do: Press Check In in the appointment's menu
+    by: script
+    snippet: hero.pressAppointmentMenu
+    with: { operatory: Op 1, patient: Kiki, time: "{{slot.time}}", item: Check In }
+
+  - do: Hero shows the Saved toast after the check-in
+    by: script
+    snippet: hero.waitForToast
+    with: { text: Saved }
+
+  - do: Press Check Out in the appointment's menu
+    by: script
+    snippet: hero.pressAppointmentMenu
+    with: { operatory: Op 1, patient: Kiki, time: "{{slot.time}}", item: Check Out }
+
+  - do: Hero opens the Add invoice form with the procedure D0120
+    by: script
+    snippet: hero.readInvoiceForm
+    with: { lineItems: [D0120] }
+    save: form
+
+  - do: Work out what the plan pays on the form's total, which is 80 percent
+    by: script
+    snippet: make.insuranceSplit
+    with: { total: "{{form.total}}", percent: 80 }
+    save: split
+
+  - do: The form splits the total between the insurance and Kiki as the plan says
+    by: script
+    snippet: hero.readInvoiceForm
+    with: { insurance: "{{split.insurance}}", patient: "{{split.patient}}" }
+
+  - do: Press Add, which creates the invoice
+    by: script
+    snippet: hero.submitTransaction
+    with: { button: Add }
+
+  - do: The billing list shows the new invoice for Curve Dental with the form's amounts
+    by: script
+    snippet: hero.readInvoice
+    with: { amount: "{{form.total}}", insurance: "{{form.insurance}}", patient: "{{form.patient}}", clinic: Curve Dental }
+    save: invoice
+
+  - do: Print the invoice's claim, which creates the claim and opens its paper form
+    by: script
+    snippet: hero.printClaim
+    with: { number: "{{invoice.number}}" }
+    save: claim
+
+  - do: The billing list shows the open claim for Workflow Carrier under the invoice
+    by: script
+    snippet: hero.readInvoiceClaim
+    with: { number: "{{invoice.number}}", carrier: Workflow Carrier, tag: Open }
+    save: listedClaim
+
+  - do: The Claims module lists the claim for Kiki at Curve Dental with today's date
+    by: script
+    snippet: hero.readClaim
+    with:
+      patientId: "{{patient.id}}"
+      claimId: "{{claim.claimId}}"
+      patient: Kiki Workflow
+      clinic: Curve Dental
+      payer: Workflow Carrier
+      date: "{{day}}"
+      tag: Open
+    save: claimRow
+
+  - do: Open Kiki's Billing page
+    by: script
+    snippet: hero.openBilling
+    with: { patientId: "{{patient.id}}" }
+
+  - do: Press what Kiki owes on the invoice
+    by: script
+    snippet: hero.openInvoicePayment
+    with: { number: "{{invoice.number}}", from: patient }
+
+  - do: The patient payment form holds what Kiki owes
+    by: script
+    snippet: hero.readPaymentForm
+    with: { header: Add patient payment, amount: "{{invoice.patient}}" }
+
+  - do: Choose Cash as the payment type
+    by: script
+    snippet: hero.choosePaymentType
+    with: { type: Cash }
+
+  - do: Press Add, which takes Kiki's payment
+    by: script
+    snippet: hero.submitTransaction
+    with: { button: Add }
+
+  - do: The invoice shows that Kiki owes nothing and the insurance still owes its part
+    by: script
+    snippet: hero.readInvoice
+    with: { number: "{{invoice.number}}", patient: "0.00", insurance: "{{invoice.insurance}}" }
+
+  - do: Press what the insurance owes on the invoice
+    by: script
+    snippet: hero.openInvoicePayment
+    with: { number: "{{invoice.number}}", from: insurance }
+
+  - do: The insurance payment form holds what the insurance owes
+    by: script
+    snippet: hero.readPaymentForm
+    with: { header: Add insurance payment, amount: "{{invoice.insurance}}" }
+    save: insurancePayment
+
+  - do: Press Add, which takes the insurance's payment
+    by: script
+    snippet: hero.submitTransaction
+    with: { button: Add }
+
+  - do: The invoice shows that nobody owes anything
+    by: script
+    snippet: hero.readInvoice
+    with: { number: "{{invoice.number}}", patient: "0.00", insurance: "0.00" }

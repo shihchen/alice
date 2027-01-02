@@ -35,3 +35,14 @@ snippet(
     return { value: `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}` };
   },
 );
+
+snippet('make.insuranceSplit', 'Work out what an insurance plan pays and what the patient pays on one charge: the plan pays its percent of the charge that is left after the deductible. with: total (35.00), percent (80), deductible (10; 0 when absent). saves: insurance, patient (amounts such as 20.00)', async (_ctx, args) => {
+  const number = (key: string, fallback?: number): number => {
+    const value = args[key] === undefined && fallback !== undefined ? fallback : Number(String(args[key]).replace(/[$,\s]/g, ''));
+    if (!Number.isFinite(value) || value < 0) throw new Error(`"${key}" must be an amount such as 35.00`);
+    return value;
+  };
+  const total = number('total');
+  const insurance = Math.round(Math.max(0, total - number('deductible', 0)) * number('percent')) / 100;
+  return { value: { insurance: insurance.toFixed(2), patient: (total - insurance).toFixed(2) } };
+});

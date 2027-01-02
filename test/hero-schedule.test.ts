@@ -67,8 +67,10 @@ beforeAll(async () => {
         { id: 72, type: 'Appointment', patient_id: '222', show_on_calendar: false },
         { id: 73, type: 'Block Booking', patient_id: null, show_on_calendar: true },
         { id: 74, type: 'Appointment', patient_id: '222', show_on_calendar: true, operatory_id: '9', provider_id: '2', starttime_at: '2027-01-05 10:00:00', length: 30 },
+        { id: 75, type: 'Appointment', patient_id: '222', show_on_calendar: true, operatory_id: '9', provider_id: '2', starttime_at: '2027-01-05 09:30:00', length: 30 },
       ] };
     }
+    if (r.method === 'DELETE' && r.path === '/appointment/75') return { status: 400, json: { not_fixable_errors: [{ message: 'You can not modify this appointment as it has already been checked out.' }] } };
     if (r.method === 'DELETE' && r.path === '/appointment/74') return { status: 400, json: { message: 'missed' } };
     if (r.method === 'DELETE') {
       deleted.push(r.path);
@@ -88,7 +90,7 @@ describe('Hero schedule snippets', () => {
     expect((await run('hero.waitForAppointment', { operatory: 'Op 1', patient: 'Totoro' })).value.start).toBe('9:00 am');
     await run('hero.waitForAppointment', { operatory: 'Op 1', patient: 'Totoro', time: '9:00' });
     const late = await run('hero.waitForAppointment', { operatory: 'Op 1', patient: 'Totoro', time: '13:30', timeoutMs: 300 }).catch((x) => x);
-    expect(late.message).toBe('Totoro\'s appointment in Op 1 starts at 9:00 am; the step wants 1:30 pm');
+    expect(late.message).toBe('Op 1 shows no appointment for Totoro at 1:30 pm');
     await run('hero.waitForAppointment', { operatory: 'Op 2', patient: 'Totoro', state: 'gone', timeoutMs: 300 });
     const unknown = await run('hero.waitForAppointment', { operatory: 'Op 9', patient: 'Totoro', state: 'gone', timeoutMs: 300 }).catch((x) => x);
     expect(unknown.message).toBe('Hero\'s schedule shows no operatory Op 9');
@@ -178,7 +180,8 @@ describe('Hero data snippets', () => {
     await open();
     deleted.length = 0;
     const out = await run('hero.deletePatientAppointments', { patientId: '222', dates: ['2027-01-05'] });
-    expect(out.value).toEqual({ deleted: ['70'], hidden: ['74'], count: 2 });
+    expect(out.value).toEqual({ deleted: ['70'], hidden: ['74'], kept: ['75'], count: 2 });
+    expect((await run('hero.findFreeTime', { operatoryId: '9', date: '2027-01-05', from: '9:30', to: '12:00' })).value).toEqual({ time: '10:30' });
     expect(deleted).toEqual(['/appointment/70']);
     const hide = stub.seen.find((s) => s.method === 'PUT')!;
     expect(hide.path).toBe('/appointment/74?startDate=2027-01-05&endDate=2027-01-05&forceSave=true');

@@ -60,8 +60,9 @@ const column = (page: Page, operatory: string): Locator =>
   page.locator(`//*[contains(@class,'scheduleColumn') and .//*[contains(@class,'scheduleColumnName') and contains(normalize-space(text()),${q(operatory)})]]`);
 
 // ScheduleModule.cs PatientAppointmentLocator: operatory and patient name a card, where operatory and time name only a slot.
-const card = (page: Page, operatory: string, patient: string): Locator =>
-  column(page, operatory).locator(`xpath=.//*[@class='apptBorder' and .//*[contains(@class,'patientDisplayName') and contains(normalize-space(.),${q(patient)})]]`).first();
+const cards = (page: Page, operatory: string, patient: string): Locator =>
+  column(page, operatory).locator(`xpath=.//*[@class='apptBorder' and .//*[contains(@class,'patientDisplayName') and contains(normalize-space(.),${q(patient)})]]`);
+const card = (page: Page, operatory: string, patient: string): Locator => cards(page, operatory, patient).first();
 
 // Hero writes a time block as 9:00, never 09:00 (ScheduleModule.cs GetScheduleCoordinatesAsync, "H:mm").
 function clock(value: string): string {
@@ -120,9 +121,8 @@ const editDialog = (page: Page): Locator =>
 const menu = (page: Page): Locator => page.locator(`//*[@id='popupHolder']/*[not(contains(@style, 'visibility: hidden'))]`).last();
 const menuLabels = (page: Page): Locator => menu(page).locator(`xpath=.//*[contains(@class, "dijitMenuItemLabel")]`);
 
-async function openMenu(page: Page, operatory: string, patient: string): Promise<void> {
-  const target = card(page, operatory, patient);
-  await need(target, 30_000, `Hero's schedule shows no appointment for ${patient} in ${operatory}`);
+async function openMenu(page: Page, operatory: string, patient: string, time = ''): Promise<void> {
+  const target = await cardAt(page, operatory, patient, time, 30_000);
   await noHitOnNowLine(page);
   await watchToasts(page);
   await target.click({ button: 'right', timeout: 15_000 });
@@ -146,6 +146,23 @@ async function startOf(target: Locator): Promise<string> {
     return block?.getAttribute('time') ?? '';
   }, box.y);
   return time === '' ? '' : twelveHour(time);
+}
+
+// A checked-out appointment stays on the schedule for good, so one operatory can show several cards of one patient; the time names one of them.
+async function cardAt(page: Page, operatory: string, patient: string, time: string, timeoutMs: number): Promise<Locator> {
+  const all = cards(page, operatory, patient);
+  if (time === '') {
+    await need(all.first(), timeoutMs, `${operatory} shows no appointment for ${patient}`);
+    return all.first();
+  }
+  const wanted = twelveHour(time);
+  const find = async (): Promise<Locator | undefined> => {
+    for (const one of await all.all()) if ((await startOf(one)) === wanted) return one;
+    return undefined;
+  };
+  const found = await until(find, (one) => one !== undefined, timeoutMs);
+  if (!found.last) throw new Error(`${operatory} shows no appointment for ${patient} at ${wanted}`);
+  return found.last;
 }
 
 snippet('hero.openScheduleDay', 'Open Hero\'s schedule on one day and close the startup dialogs. with: heroUrl, date (2027-01-31), as. saves: url', async (ctx, args) => {
@@ -194,29 +211,29 @@ snippet('hero.searchPatient', 'Type a name into the patient search of Hero\'s si
   return { value: { shown } };
 });
 
-snippet('hero.waitForAppointment', 'Wait until one operatory shows, or no longer shows, a patient\'s appointment. with: operatory, patient, state (shown or gone), time (14:30; the step fails when the card starts at another time), as, timeoutMs (30000). saves: start (the start time on the card)', async (ctx, args) => {
+snippet('hero.waitForAppointment', 'Wait until one operatory shows, or no longer shows, a patient\'s appointment. with: operatory, patient, state (shown or gone), time (14:30; names the card that starts then, for an operatory that shows several of them), as, timeoutMs (30000). saves: start (the start time on the card)', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const operatory = text(args, 'operatory');
   const patient = text(args, 'patient');
   const state = optional(args, 'state') || 'shown';
   if (state !== 'shown' && state !== 'gone') throw new Error('"state" is shown or gone');
-  const target = card(page, operatory, patient);
+  const time = optional(args, 'time');
   if (state === 'gone') {
     // A schedule without the operatory shows no card either, and says nothing about the appointment.
     await need(column(page, operatory), ms(args, 30_000), `Hero's schedule shows no operatory ${operatory}`);
-    if (!(await gone(target, ms(args, 30_000)))) throw new Error(`${operatory} still shows an appointment for ${patient}`);
+    const left = async (): Promise<boolean> => {
+      for (const one of await cards(page, operatory, patient).all()) if (time === '' || (await startOf(one)) === twelveHour(time)) return true;
+      return false;
+    };
+    if (!(await until(left, (still) => !still, ms(args, 30_000))).ok) throw new Error(`${operatory} still shows an appointment for ${patient}${time === '' ? '' : ` at ${twelveHour(time)}`}`);
     return { value: { start: '' } };
   }
-  await need(target, ms(args, 30_000), `${operatory} shows no appointment for ${patient}`);
-  const wanted = optional(args, 'time') === '' ? '' : twelveHour(text(args, 'time'));
-  const start = await until(() => startOf(target), (v) => wanted === '' || v.toLowerCase() === wanted, wanted === '' ? 0 : 10_000);
-  if (!start.ok) throw new Error(`${patient}'s appointment in ${operatory} starts at ${start.last}; the step wants ${wanted}`);
-  return { value: { start: start.last } };
+  return { value: { start: await startOf(await cardAt(page, operatory, patient, time, ms(args, 30_000))) } };
 });
 
-snippet('hero.readAppointmentMenu', 'Right-click a patient\'s appointment, read the menu and close the menu. with: operatory, patient, only (a list; the step fails when the menu offers other items), as. saves: items, disabled (lists), count', async (ctx, args) => {
+snippet('hero.readAppointmentMenu', 'Right-click a patient\'s appointment, read the menu and close the menu. with: operatory, patient, time (14:30; names one card of several), only (a list; the step fails when the menu offers other items), as. saves: items, disabled (lists), count', async (ctx, args) => {
   const page = await pageOf(ctx, args);
-  await openMenu(page, text(args, 'operatory'), text(args, 'patient'));
+  await openMenu(page, text(args, 'operatory'), text(args, 'patient'), optional(args, 'time'));
   const items = (await menuLabels(page).allInnerTexts()).map(squeeze).filter(Boolean);
   const disabled = (await menu(page).locator(`xpath=.//*[contains(@class, "dijitMenuItemDisabled")]//*[contains(@class, "dijitMenuItemLabel")]`).allInnerTexts()).map(squeeze).filter(Boolean);
   await page.keyboard.press('Escape');
@@ -228,10 +245,10 @@ snippet('hero.readAppointmentMenu', 'Right-click a patient\'s appointment, read 
   return { value: { items, disabled, count: items.length } };
 });
 
-snippet('hero.pressAppointmentMenu', 'Right-click a patient\'s appointment and press one menu item, such as Edit, Confirmed, Missed, Cancel, Delete, Check In, Check Out or "Hide on scheduler". with: operatory, patient, item, as', async (ctx, args) => {
+snippet('hero.pressAppointmentMenu', 'Right-click a patient\'s appointment and press one menu item, such as Edit, Confirmed, Missed, Cancel, Delete, Check In, Check Out or "Hide on scheduler". with: operatory, patient, time (14:30; names one card of several), item, as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const item = text(args, 'item');
-  await openMenu(page, text(args, 'operatory'), text(args, 'patient'));
+  await openMenu(page, text(args, 'operatory'), text(args, 'patient'), optional(args, 'time'));
   const label = menu(page).locator(`xpath=.//*[contains(@class, "dijitMenuItemLabel") and normalize-space(text())=${q(item)}]`).first(); // ItemSelectPopupDialog.cs BuildCompleteItemXPath
   if (!(await shows(label, 5_000))) {
     const offered = (await menuLabels(page).allInnerTexts()).map(squeeze).filter(Boolean).join(', ');
