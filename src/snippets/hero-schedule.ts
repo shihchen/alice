@@ -26,6 +26,35 @@ async function noHitOnNowLine(page: Page): Promise<void> {
   });
 }
 
+// Hero's toast shows for a few seconds, so a later step can miss one that a press raised. The page keeps each toast text with its time.
+async function watchToasts(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { aliceToasts?: { text: string; at: number }[] };
+    if (w.aliceToasts) return;
+    const seen: { text: string; at: number }[] = [];
+    w.aliceToasts = seen;
+    const shown = new WeakMap<Element, { text: string; opacity: number }>();
+    const opacityOf = (node: Element): number => {
+      let opacity = 1;
+      for (let el: Element | null = node; el && el !== document.body; el = el.parentElement) opacity *= Number(getComputedStyle(el).opacity);
+      return opacity;
+    };
+    const read = () => {
+      for (const node of Array.from(document.querySelectorAll('div[dojoattachpoint*="clipNode"]'))) {
+        const words = ((node as HTMLElement).innerText || '').trim();
+        const opacity = words !== '' && (node as HTMLElement).offsetParent !== null ? opacityOf(node) : 0;
+        const before = shown.get(node);
+        // A fade only lowers the opacity, so a toast counts once; the same words count again when Hero raises the toast back up.
+        if (opacity > 0 && (!before || before.text !== words || opacity > before.opacity + 0.3)) seen.push({ text: words, at: Date.now() });
+        if (opacity > 0) shown.set(node, { text: words, opacity });
+        else shown.delete(node);
+      }
+    };
+    new MutationObserver(read).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] });
+    read();
+  });
+}
+
 // ScheduleModule.cs OperatoryLocator
 const column = (page: Page, operatory: string): Locator =>
   page.locator(`//*[contains(@class,'scheduleColumn') and .//*[contains(@class,'scheduleColumnName') and contains(normalize-space(text()),${q(operatory)})]]`);
@@ -55,6 +84,9 @@ async function slot(page: Page, operatory: string, time: string): Promise<Point>
   await need(column(page, operatory), 15_000, `Hero's schedule shows no operatory named ${operatory}`);
   const across = await centre(column(page, operatory), `operatory ${operatory}`);
   const down = await centre(block, `${clock(time)} time block`);
+  // Hero's grid has its own scroller, and a browser scroll parts the time labels from the columns, so the time has to be on the screen already.
+  const height = page.viewportSize()?.height ?? (await page.evaluate(() => window.innerHeight));
+  if (down.y < 0 || down.y > height) throw new Error(`${clock(time)} is outside the hours that the window shows for ${operatory}; pick a time that the schedule shows without scrolling`);
   return { x: across.x, y: down.y };
 }
 
@@ -69,6 +101,17 @@ async function drag(page: Page, from: Point, to: Point): Promise<void> {
   await page.mouse.up();
 }
 
+// ConfirmSaveAnywayDialog.cs
+const saveAnywayButton = (page: Page): Locator =>
+  page.locator(`//div[contains(@id, 'curve_widgets_Confirmation')]`).last().locator(`xpath=.//*[normalize-space(text())='Save Anyway']`).first();
+
+// A drop that Hero took leaves one more card in the target column or a Save Anyway question.
+async function dropped(page: Page, target: Locator, before: number, what: string): Promise<void> {
+  const cards = target.locator(`xpath=.//*[@class='apptBorder']`);
+  const landed = await until(async () => (await cards.count()) > before || (await saveAnywayButton(page).isVisible()), (v) => v, 10_000);
+  if (!landed.ok) throw new Error(`${what} left no new appointment and no Save Anyway question`);
+}
+
 // EditAppointmentDialog.cs GetStaticDialogLocator
 const editDialog = (page: Page): Locator =>
   page.locator(`//*[contains(concat(' ', @class, ' '), ' curveCalendarEventDialog ') and not(contains(@style, 'visibility: hidden')) and not(contains(@style, 'display: none'))]`).last();
@@ -81,17 +124,31 @@ async function openMenu(page: Page, operatory: string, patient: string): Promise
   const target = card(page, operatory, patient);
   await need(target, 30_000, `Hero's schedule shows no appointment for ${patient} in ${operatory}`);
   await noHitOnNowLine(page);
+  await watchToasts(page);
   await target.click({ button: 'right', timeout: 15_000 });
   await need(menuLabels(page), 10_000, `the right-click on ${patient}'s appointment opened no menu`);
 }
 
-// AppointmentLocator's header text is "<start> - <end>" in the browser's own 12-hour form.
+const twelveHour = (time: string): string => {
+  const [hours, minutes] = clock(time).split(':');
+  return `${Number(hours) % 12 || 12}:${minutes} ${Number(hours) < 12 ? 'am' : 'pm'}`;
+};
+
+// Privacy mode replaces the card's header, times included, so the start is read from the time block beside the card's top edge.
 async function startOf(target: Locator): Promise<string> {
-  const header = squeeze(await target.locator(`xpath=.//*[@class='apptHeaderText']`).first().innerText().catch(() => ''));
-  return header.split(' - ')[0] ?? '';
+  const box = await target.boundingBox();
+  if (!box) return '';
+  const time = await target.page().evaluate((top) => {
+    const block = Array.from(document.querySelectorAll('[time]')).find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.height > 0 && r.top <= top + 3 && top + 3 < r.bottom;
+    });
+    return block?.getAttribute('time') ?? '';
+  }, box.y);
+  return time === '' ? '' : twelveHour(time);
 }
 
-snippet('hero.openScheduleDay', 'Open Hero\'s schedule on one day and close the startup dialogs. with: heroUrl, date (2027-01-31), as. saves: url. unproven', async (ctx, args) => {
+snippet('hero.openScheduleDay', 'Open Hero\'s schedule on one day and close the startup dialogs. with: heroUrl, date (2027-01-31), as. saves: url', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const date = text(args, 'date');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`"${date}" is not a date; write year, month and day as 2027-01-31`);
@@ -107,7 +164,7 @@ snippet('hero.openScheduleDay', 'Open Hero\'s schedule on one day and close the 
   return { value: { url: page.url() } };
 });
 
-snippet('hero.changeClinic', 'Choose another clinic in the clinic menu of Hero\'s header. with: clinic, as. unproven', async (ctx, args) => {
+snippet('hero.changeClinic', 'Choose another clinic in the clinic menu of Hero\'s header. with: clinic, as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const clinic = text(args, 'clinic');
   await page.locator(`//*[contains(@class,"logged-in-button")]//*[contains(@aria-hidden, "true") and text()="arrow_drop_down"]`).first().click(); // HeroAppBasePage.cs ClinicSelectorIconLocator
@@ -117,23 +174,27 @@ snippet('hero.changeClinic', 'Choose another clinic in the clinic menu of Hero\'
   if (!columns.ok) throw new Error(`Hero showed no schedule column after the change to ${clinic}`);
 });
 
-snippet('hero.searchPatient', 'Type a name into the patient search of Hero\'s side panel and open the first result. with: name, as. saves: shown (the name the side panel then shows). unproven', async (ctx, args) => {
+snippet('hero.searchPatient', 'Type a name into the patient search of Hero\'s side panel and open the first result. with: name, as. saves: shown (the name the side panel then shows)', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const name = text(args, 'name');
   const box = page.locator(`//*[@id='patientSearchBox']//input`).first(); // Sidekick.cs XpathForPatientSearch
   await need(box, 30_000, 'Hero shows no patient search box');
   await box.click();
-  await box.fill(name);
-  const result = page.locator(`//*[@class='item' and contains(normalize-space(.),${q(name)})]`).first(); // PatientSearchDialog.cs XpathForNthPatientResult
+  await box.fill('');
+  // Hero searches on key presses, so a value that is set in one go lists nothing.
+  await box.pressSequentially(name, { delay: 40 });
+  const results = page.locator(`//*[@id='patientSearchBox']//*[@dojoattachpoint='results' and not(contains(@style, 'none'))]`); // PatientSearchDialog.cs XpathForDialog
+  const result = results.locator(`xpath=.//*[@class='resultItems']//*[@class='item' and contains(normalize-space(.),${q(name)})]`).first(); // PatientSearchDialog.cs XpathForNthPatientResult
   await need(result, 30_000, `the patient search lists no ${name}`);
   await result.click();
-  const current = page.locator(`//*[contains(@id, 'curve_HouseholdDropDownSelect')]//*[@dojoattachpoint='currentSelection']`).first(); // Sidekick.cs XpathForActivePatient
-  const shown = await until(async () => squeeze(await current.innerText().catch(() => '')), (v) => v.includes(name.split(' ')[0]), 30_000);
-  if (!shown.ok) throw new Error(`the side panel shows "${shown.last}" after the search for ${name}`);
-  return { value: { shown: shown.last } };
+  if (!(await gone(results, 15_000))) throw new Error(`the patient search stayed open after the press on ${name}`);
+  await sleep(1_500);
+  // In privacy mode the side panel shows a stand-in name, so the name on the screen proves nothing about the patient.
+  const shown = squeeze(await page.locator(`//*[contains(@id, 'curve_HouseholdDropDownSelect')]//*[@dojoattachpoint='currentSelection']`).first().innerText().catch(() => '')); // Sidekick.cs XpathForActivePatient
+  return { value: { shown } };
 });
 
-snippet('hero.waitForAppointment', 'Wait until one operatory shows, or no longer shows, a patient\'s appointment. with: operatory, patient, state (shown or gone), as, timeoutMs (30000). saves: start (the start time on the card). unproven', async (ctx, args) => {
+snippet('hero.waitForAppointment', 'Wait until one operatory shows, or no longer shows, a patient\'s appointment. with: operatory, patient, state (shown or gone), time (14:30; the step fails when the card starts at another time), as, timeoutMs (30000). saves: start (the start time on the card)', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const operatory = text(args, 'operatory');
   const patient = text(args, 'patient');
@@ -141,14 +202,19 @@ snippet('hero.waitForAppointment', 'Wait until one operatory shows, or no longer
   if (state !== 'shown' && state !== 'gone') throw new Error('"state" is shown or gone');
   const target = card(page, operatory, patient);
   if (state === 'gone') {
+    // A schedule without the operatory shows no card either, and says nothing about the appointment.
+    await need(column(page, operatory), ms(args, 30_000), `Hero's schedule shows no operatory ${operatory}`);
     if (!(await gone(target, ms(args, 30_000)))) throw new Error(`${operatory} still shows an appointment for ${patient}`);
     return { value: { start: '' } };
   }
   await need(target, ms(args, 30_000), `${operatory} shows no appointment for ${patient}`);
-  return { value: { start: await startOf(target) } };
+  const wanted = optional(args, 'time') === '' ? '' : twelveHour(text(args, 'time'));
+  const start = await until(() => startOf(target), (v) => wanted === '' || v.toLowerCase() === wanted, wanted === '' ? 0 : 10_000);
+  if (!start.ok) throw new Error(`${patient}'s appointment in ${operatory} starts at ${start.last}; the step wants ${wanted}`);
+  return { value: { start: start.last } };
 });
 
-snippet('hero.readAppointmentMenu', 'Right-click a patient\'s appointment, read the menu and close the menu. with: operatory, patient, only (a list; the step fails when the menu offers other items), as. saves: items, disabled (lists), count. unproven', async (ctx, args) => {
+snippet('hero.readAppointmentMenu', 'Right-click a patient\'s appointment, read the menu and close the menu. with: operatory, patient, only (a list; the step fails when the menu offers other items), as. saves: items, disabled (lists), count', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await openMenu(page, text(args, 'operatory'), text(args, 'patient'));
   const items = (await menuLabels(page).allInnerTexts()).map(squeeze).filter(Boolean);
@@ -162,7 +228,7 @@ snippet('hero.readAppointmentMenu', 'Right-click a patient\'s appointment, read 
   return { value: { items, disabled, count: items.length } };
 });
 
-snippet('hero.pressAppointmentMenu', 'Right-click a patient\'s appointment and press one menu item, such as Edit, Confirmed, Missed, Cancel, Delete, Check In, Check Out or "Hide on scheduler". with: operatory, patient, item, as. unproven', async (ctx, args) => {
+snippet('hero.pressAppointmentMenu', 'Right-click a patient\'s appointment and press one menu item, such as Edit, Confirmed, Missed, Cancel, Delete, Check In, Check Out or "Hide on scheduler". with: operatory, patient, item, as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const item = text(args, 'item');
   await openMenu(page, text(args, 'operatory'), text(args, 'patient'));
@@ -175,7 +241,7 @@ snippet('hero.pressAppointmentMenu', 'Right-click a patient\'s appointment and p
   await label.click();
 });
 
-snippet('hero.setAppointmentProvider', 'Choose the provider in the open appointment dialog. with: provider (the name as the picker lists it), as. saves: shown. unproven', async (ctx, args) => {
+snippet('hero.setAppointmentProvider', 'Choose the provider in the open appointment dialog. with: provider (the name as the picker lists it), as. saves: shown', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const provider = text(args, 'provider');
   const dialog = editDialog(page);
@@ -190,7 +256,7 @@ snippet('hero.setAppointmentProvider', 'Choose the provider in the open appointm
   return { value: { shown: shown.last } };
 });
 
-snippet('hero.addAppointmentLineItem', 'Add one procedure to the open appointment dialog by its code. with: procedure (a code such as D0120), as. unproven', async (ctx, args) => {
+snippet('hero.addAppointmentLineItem', 'Add one procedure to the open appointment dialog by its code. with: procedure (a code such as D0120), as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const code = word(args, 'procedure');
   const dialog = editDialog(page);
@@ -210,10 +276,11 @@ snippet('hero.addAppointmentLineItem', 'Add one procedure to the open appointmen
   await need(dialog.locator(`xpath=.//*[contains(normalize-space(.),${q(code)})]`).first(), 15_000, `the appointment dialog lists no ${code} after the choice`);
 });
 
-snippet('hero.saveAppointment', 'Press "Update appointment" or "Create appointment" in the open appointment dialog, answer "save anyway" when Hero asks, and wait until the dialog closes. with: button (update or create), as. saves: savedAnyway. unproven', async (ctx, args) => {
+snippet('hero.saveAppointment', 'Press "Update appointment" or "Create appointment" in the open appointment dialog, answer "save anyway" when Hero asks, and wait until the dialog closes. with: button (update or create), as. saves: savedAnyway', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const button = optional(args, 'button') || 'update';
   if (button !== 'update' && button !== 'create') throw new Error('"button" is update or create');
+  await watchToasts(page);
   const dialog = editDialog(page);
   await need(dialog, 30_000, 'Hero shows no open appointment dialog');
   const press = button === 'update'
@@ -231,10 +298,11 @@ snippet('hero.saveAppointment', 'Press "Update appointment" or "Create appointme
   return { value: { savedAnyway } };
 });
 
-snippet('hero.saveAnyway', 'Press "Save Anyway" when Hero asks after a drag on the schedule; the step passes when Hero asks nothing. with: as, timeoutMs (3000). saves: pressed, message. unproven', async (ctx, args) => {
+snippet('hero.saveAnyway', 'Press "Save Anyway" when Hero asks after a drag on the schedule; the step passes when Hero asks nothing. with: as, timeoutMs (3000). saves: pressed, message', async (ctx, args) => {
   const page = await pageOf(ctx, args);
-  const dialog = page.locator(`//div[contains(@id, 'curve_widgets_Confirmation')]`).last(); // ConfirmSaveAnywayDialog.cs
-  const button = dialog.locator(`xpath=.//*[normalize-space(text())='Save Anyway']`).first();
+  await watchToasts(page);
+  const dialog = page.locator(`//div[contains(@id, 'curve_widgets_Confirmation')]`).last();
+  const button = saveAnywayButton(page);
   if (!(await shows(button, ms(args, 3_000)))) return { value: { pressed: false, message: '' } };
   const message = squeeze(await dialog.locator(`xpath=.//*[@dojoattachpoint='explanationNode']`).first().innerText().catch(() => ''));
   await button.click();
@@ -242,35 +310,54 @@ snippet('hero.saveAnyway', 'Press "Save Anyway" when Hero asks after a drag on t
   return { value: { pressed: true, message } };
 });
 
-snippet('hero.waitForToast', 'Wait until Hero shows a toast with a text, such as Saved or Deleted. with: text, as, timeoutMs (30000). unproven', async (ctx, args) => {
+snippet('hero.waitForToast', 'Wait until Hero shows a toast with a text, such as Saved or Deleted; a toast that an earlier step of this page raised counts once. with: text, as, timeoutMs (30000). saves: text', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const wanted = text(args, 'text');
-  await need(page.locator(`//div[contains(@dojoattachpoint, "clipNode")]//*[text()=${q(wanted)}]`), ms(args, 30_000), `Hero showed no "${wanted}" toast`); // HeroAppBasePage.cs IsToasterVisibleAsync
+  await watchToasts(page);
+  // HeroAppBasePage.cs IsToasterVisibleAsync reads the toast on the screen; the kept list also holds one that has faded.
+  const take = () => page.evaluate((t) => {
+    const seen = (window as unknown as { aliceToasts: { text: string; at: number }[] }).aliceToasts;
+    const at = seen.findIndex((toast) => toast.text.split('\n').some((line) => line.trim() === t));
+    if (at < 0) return false;
+    seen.splice(0, at + 1);
+    return true;
+  }, wanted);
+  const got = await until(take, (found) => found, ms(args, 30_000));
+  if (!got.ok) {
+    const others = await page.evaluate(() => (window as unknown as { aliceToasts: { text: string }[] }).aliceToasts.map((t) => t.text).join(' | '));
+    throw new Error(`Hero showed no "${wanted}" toast${others ? `; Hero showed ${others}` : ''}`);
+  }
+  return { value: { text: wanted } };
 });
 
-snippet('hero.confirmYes', 'Press Yes in the question that Hero asks, such as after Delete. with: as. unproven', async (ctx, args) => {
+snippet('hero.confirmYes', 'Press Yes in the question that Hero asks, such as after Delete. with: as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
+  await watchToasts(page);
   const yes = page.locator(`//*[contains(@class,'curveConfirmDialog')]//*[normalize-space(text())='Yes']`).last(); // YesOrNoConfirmDialogStaticXpath.cs, PomDialogBase.cs ClickYesAsync
   await need(yes, 15_000, 'Hero asked no yes or no question');
   await yes.click();
 });
 
-snippet('hero.cancelThisAppointment', 'Press "Cancel This Appointment" in the dialog that the Cancel menu item opens. with: as. unproven', async (ctx, args) => {
+snippet('hero.cancelThisAppointment', 'Press "Cancel This Appointment" in the dialog that the Cancel menu item opens. with: as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
+  await watchToasts(page);
   const button = page.locator(`//*[contains(@class, 'curveCancelAppointmentDialogButton') and .//*[normalize-space(text())='Cancel This Appointment']]`).last(); // CancelledAppointmentWithConfirmation.cs
   await need(button, 15_000, 'Hero opened no cancel dialog');
   await button.click();
 });
 
-snippet('hero.moveAppointment', 'Drag a patient\'s appointment to another operatory and time on the day that the schedule shows. with: operatory, patient, toOperatory, toTime (14:30), as. unproven', async (ctx, args) => {
+snippet('hero.moveAppointment', 'Drag a patient\'s appointment to another operatory and time on the day that the schedule shows. with: operatory, patient, toOperatory, toTime (14:30), as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const header = card(page, text(args, 'operatory'), text(args, 'patient')).locator(`xpath=.//*[@dojoattachpoint='header']`).first(); // ScheduleModule.cs MovePatientAppointmentAsync
   await need(header, 30_000, `${text(args, 'operatory')} shows no appointment for ${text(args, 'patient')}`);
   const to = await slot(page, text(args, 'toOperatory'), text(args, 'toTime'));
+  const target = column(page, text(args, 'toOperatory'));
+  const before = await target.locator(`xpath=.//*[@class='apptBorder']`).count();
   await drag(page, await centre(header, 'appointment header'), to);
+  await dropped(page, target, before, `the drag to ${text(args, 'toOperatory')}`);
 });
 
-snippet('hero.showScheduleView', 'Switch Hero\'s schedule between the Day view and the Week view. with: view (Day or Week), as. unproven', async (ctx, args) => {
+snippet('hero.showScheduleView', 'Switch Hero\'s schedule between the Day view and the Week view. with: view (Day or Week), as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const view = text(args, 'view');
   if (view !== 'Day' && view !== 'Week') throw new Error('"view" is Day or Week');
@@ -284,7 +371,7 @@ snippet('hero.nextScheduleDay', 'Press the right arrow of Hero\'s schedule, whic
   await sleep(1_500);
 });
 
-snippet('hero.moveAppointmentInWeek', 'In the Week view, drag the first appointment of one operatory on one day to an operatory on another day. with: operatory, date, toOperatory, toDate (2027-01-31), toTime (14:30), as. unproven', async (ctx, args) => {
+snippet('hero.moveAppointmentInWeek', 'In the Week view, drag the first appointment of one operatory on one day to an operatory on another day. with: operatory, date, toOperatory, toDate (2027-01-31), toTime (14:30), as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   // ScheduleModule.cs MoveAppointmentOnWeekAsync: the Week view repeats each operatory under a day header.
   const dayColumn = (date: string, operatory: string): Locator =>
@@ -298,10 +385,12 @@ snippet('hero.moveAppointmentInWeek', 'In the Week view, drag the first appointm
   await noHitOnNowLine(page);
   const block = page.locator(`//*[@time='${clock(text(args, 'toTime'))}']`).first();
   const target = { x: (await centre(to, 'target column')).x, y: (await centre(block, 'time block')).y };
+  const before = await to.locator(`xpath=.//*[@class='apptBorder']`).count();
   await drag(page, await centre(header, 'appointment header'), target);
+  await dropped(page, to, before, `the Week view drag to ${text(args, 'toOperatory')} on ${text(args, 'toDate')}`);
 });
 
-snippet('hero.dragNewAppointment', 'Drag across empty time blocks of one operatory, which opens the dialog for a new appointment. with: operatory, from (14:00), to (14:45), as. unproven', async (ctx, args) => {
+snippet('hero.dragNewAppointment', 'Drag across empty time blocks of one operatory, which opens the dialog for a new appointment. with: operatory, from (14:00), to (14:45), as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const operatory = text(args, 'operatory');
   // ScheduleModule.cs CreateAppointmentAsync: a push update can swallow the drag, and nothing exists then, so a second drag is safe.
@@ -314,7 +403,7 @@ snippet('hero.dragNewAppointment', 'Drag across empty time blocks of one operato
   throw new Error(`two drags in ${operatory} opened no appointment dialog`);
 });
 
-snippet('hero.openSidePanelSection', 'Expand one section of Hero\'s side panel, such as Recare or Charting. with: section, as. saves: opened (false when the section was open already). unproven', async (ctx, args) => {
+snippet('hero.openSidePanelSection', 'Expand one section of Hero\'s side panel, such as Recare or Charting. with: section, as. saves: opened (false when the section was open already)', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const section = text(args, 'section');
   const title = page.locator(`//*[@dojoattachpoint='titleNode' and normalize-space(text())=${q(section)}]`).first(); // Sidekick.cs XpathForLink
@@ -326,14 +415,17 @@ snippet('hero.openSidePanelSection', 'Expand one section of Hero\'s side panel, 
   return { value: { opened: true } };
 });
 
-snippet('hero.dragRecareToSchedule', 'Drag a recare from the side panel\'s Recare section onto the schedule, which books the recare appointment. with: recare (the recare\'s name), operatory, time (14:30), as. unproven', async (ctx, args) => {
+snippet('hero.dragRecareToSchedule', 'Drag a recare from the side panel\'s Recare section onto the schedule, which books the recare appointment. with: recare (the recare\'s name), operatory, time (14:30), as', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const recare = text(args, 'recare');
   const bubble = page.locator(`//*[contains(@class, 'recare-detail-header-container') and contains(normalize-space(.),${q(recare)})]`).first(); // RecareSection XpathForRecareBubbles
   await need(bubble, 30_000, `the Recare section shows no ${recare}`);
   await bubble.scrollIntoViewIfNeeded();
   const to = await slot(page, text(args, 'operatory'), text(args, 'time'));
+  const target = column(page, text(args, 'operatory'));
+  const before = await target.locator(`xpath=.//*[@class='apptBorder']`).count();
   await drag(page, await centre(bubble, 'recare'), to);
+  await dropped(page, target, before, `the drag of ${recare} to ${text(args, 'operatory')}`);
 });
 
 // "rgb(1, 2, 3)", "rgba(1, 2, 3, 1)" and "#010203" name one colour.
@@ -345,7 +437,7 @@ function rgb(value: string): string {
   return parts.slice(1, 4).map(Number).join(',');
 }
 
-snippet('hero.readAppointmentStatusColor', 'Read the colour of the status mark on a patient\'s appointment. with: operatory, patient, color (the step fails on another colour; #8B008B or rgb(139, 0, 139)), as. saves: color. unproven', async (ctx, args) => {
+snippet('hero.readAppointmentStatusColor', 'Read the colour of the status mark on a patient\'s appointment. with: operatory, patient, color (the step fails on another colour; #8B008B or rgb(139, 0, 139)), as. saves: color', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   const mark = card(page, text(args, 'operatory'), text(args, 'patient')).locator(`xpath=.//*[@class='apptStatus']`).first(); // ScheduleModule.cs GetPatientAppointmentStatusColorAsync
   await need(mark, 30_000, `${text(args, 'operatory')} shows no status mark for ${text(args, 'patient')}`);

@@ -11,13 +11,26 @@ snippet(
   },
 );
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
 snippet(
   'make.date',
-  'Make a date some days from today, for a step that books or opens a day. with: days (0 is today, 1 is tomorrow). saves: the date as text (2027-01-31)',
+  'Make a date for a step that books or opens a day. with: days (0 is today, 1 is tomorrow), weekday (the next such day after today, such as Tuesday), from (a date to count "days" from, in place of today). saves: the date as text (2027-01-31)',
   async (_ctx, args) => {
     const days = args.days === undefined ? 0 : Number(args.days);
     if (!Number.isInteger(days)) throw new Error('"days" is a whole number, such as 1 for tomorrow');
-    const day = new Date();
+    let day = new Date();
+    if (args.from !== undefined) {
+      const from = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(args.from));
+      if (!from) throw new Error('"from" is a date, written as 2027-01-31');
+      day = new Date(Number(from[1]), Number(from[2]) - 1, Number(from[3]));
+    }
+    if (args.weekday !== undefined) {
+      const wanted = WEEKDAYS.indexOf(String(args.weekday));
+      if (wanted < 0) throw new Error(`"weekday" is one of ${WEEKDAYS.join(', ')}`);
+      do day.setDate(day.getDate() + 1);
+      while (day.getDay() !== wanted);
+    }
     day.setDate(day.getDate() + days);
     return { value: `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}` };
   },

@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { allowed, snippet, text } from './registry.js';
-import { at, exactly, ms, need, pageOf, shows, sleep, until, word } from './page.js';
+import { at, exactly, ms, need, pageOf, shows, sleep, squeeze, until, word } from './page.js';
 import { submitCredentials } from './sso.js';
 
 const base = (url: string): string => `${allowed(url).replace(/#.*$/, '').replace(/\/?$/, '/')}`;
@@ -47,9 +47,23 @@ async function chooseClinic(page: Page, clinic: string): Promise<boolean> {
   return true;
 }
 
-snippet('hero.signIn', 'Open Hero, sign in through Curve Directory, close the startup dialogs and wait for the schedule. with: heroUrl, username, password, clinic (chosen when Hero asks for the working clinic), as. saves: closed (the dialogs closed), choseClinic. unproven', async (ctx, args) => {
+snippet('hero.signIn', 'Open Hero, sign in through Curve Directory, close the startup dialogs and wait for the schedule. with: heroUrl, username, password, clinic (chosen when Hero asks for the working clinic), as. saves: closed (the dialogs closed), choseClinic, alreadySignedIn', async (ctx, args) => {
   const page = await pageOf(ctx, args);
   await page.goto(base(text(args, 'heroUrl')));
+  // A window that kept its sign-in from an earlier run opens Hero at once, and the sign-in page never shows.
+  const opened = await until(async () => ((await at(page, 'login-username-input').isVisible()) ? 'sign-in' : (await page.locator(`//div[@id='calPane']`).count()) > 0 ? 'hero' : ''), (v) => v !== '', 60_000);
+  if (opened.last === 'hero') {
+    const shownName = squeeze(await page.locator('.user-name').first().innerText({ timeout: 5_000 }).catch(() => ''));
+    const staff = await page.request.get(`${new URL(page.url()).origin}/cheetah/staff`, { headers: { Accept: 'application/json' } }).then((r) => r.json()).catch(() => []);
+    const wanted = (Array.isArray(staff) ? staff : []).find((row) => row?.username === text(args, 'username'));
+    // Hero's header names a person, so the kept sign-in is compared through the staff list; a user outside that list passes unchecked.
+    if (wanted && shownName !== '' && shownName !== squeeze(`${wanted.firstName ?? ''} ${wanted.lastName ?? ''}`)) {
+      throw new Error(`the window kept a sign-in as ${shownName}, and the step wants ${text(args, 'username')}; run again with --fresh`);
+    }
+    const closed = await clearDialogs(page);
+    const choseClinic = typeof args.clinic === 'string' && args.clinic !== '' ? await chooseClinic(page, args.clinic) : false;
+    return { value: { closed, choseClinic, alreadySignedIn: true } };
+  }
   await submitCredentials(page, text(args, 'username'), text(args, 'password'));
   const mfa = at(page, 'directory-mfa-page');
   const landed = await until(async () => ((await mfa.isVisible()) ? 'code' : (await page.locator(`//div[@id='calPane']`).count()) > 0 ? 'hero' : ''), (v) => v !== '', 30_000);
@@ -57,7 +71,7 @@ snippet('hero.signIn', 'Open Hero, sign in through Curve Directory, close the st
   if (landed.last === '') await waitForSchedule(page, 60_000);
   const closed = await clearDialogs(page);
   const choseClinic = typeof args.clinic === 'string' && args.clinic !== '' ? await chooseClinic(page, args.clinic) : false;
-  return { value: { closed, choseClinic } };
+  return { value: { closed, choseClinic, alreadySignedIn: false } };
 });
 
 snippet('hero.waitForSchedule', 'Wait until Hero shows its schedule with at least three columns. with: as, timeoutMs (60000). saves: columns. unproven', async (ctx, args) => {

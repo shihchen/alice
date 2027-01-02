@@ -5,16 +5,16 @@ needs:
   data: flossie workflow-data (Totoro Workflow, ChairC and ChairD in Second Clinic, a dentist at each clinic)
 covers: [HERO-136013, QA-205]
 steps:
-  - do: Take tomorrow's date for the first appointment
+  - do: Take the next Tuesday for the first appointment
     by: script
     snippet: make.date
-    with: { days: 1 }
+    with: { weekday: Tuesday }
     save: day
 
-  - do: Take the date after tomorrow for the moved recare appointment
+  - do: Take the Wednesday after that Tuesday, which the Week view shows beside the Tuesday
     by: script
     snippet: make.date
-    with: { days: 2 }
+    with: { from: "{{day}}", days: 1 }
     save: nextDay
 
   - do: Sign in to Hero as an administrator who works at Curve Dental
@@ -53,7 +53,13 @@ steps:
     with: { username: workflow.dentist.b }
     save: dentistB
 
-  - do: Book Totoro's appointment for tomorrow at 10:00 in Op 1
+  - do: Delete the appointments that an earlier run left Totoro on the two days
+    by: script
+    snippet: hero.deletePatientAppointments
+    with: { patientId: "{{patient.id}}", dates: ["{{day}}", "{{nextDay}}"] }
+    save: cleared
+
+  - do: Book Totoro's appointment for the Tuesday at 10:00 in Op 1
     by: script
     snippet: hero.bookAppointment
     with:
@@ -71,10 +77,15 @@ steps:
     with: { patientId: "{{patient.id}}", recare: Routine Check, daysOverdue: 7 }
     save: recare
 
-  - do: Open the schedule on tomorrow
+  - do: Open the schedule on the Tuesday
     by: script
     snippet: hero.openScheduleDay
     with: { heroUrl: "{{target.heroUrl}}", date: "{{day}}" }
+
+  - do: Switch the schedule to Curve Dental, where a window from an earlier run can still show Second Clinic
+    by: script
+    snippet: hero.changeClinic
+    with: { clinic: Curve Dental }
 
   - do: Open Totoro Workflow in the side panel
     by: script
@@ -133,7 +144,7 @@ steps:
   - do: Op 2 shows the moved appointment
     by: script
     snippet: hero.waitForAppointment
-    with: { operatory: Op 2, patient: Totoro }
+    with: { operatory: Op 2, patient: Totoro, time: "11:00" }
 
   - do: Op 1 no longer shows the appointment
     by: script
@@ -184,7 +195,7 @@ steps:
   - do: ChairC shows the recare appointment
     by: script
     snippet: hero.waitForAppointment
-    with: { operatory: ChairC, patient: Totoro }
+    with: { operatory: ChairC, patient: Totoro, time: "12:00" }
 
   - do: Open Edit from the recare appointment's menu
     by: script
@@ -211,27 +222,27 @@ steps:
     snippet: hero.showScheduleView
     with: { view: Week }
 
-  - do: Drag the recare appointment to ChairD on the next day
+  - do: Drag the recare appointment to ChairD on the Wednesday
     by: script
     snippet: hero.moveAppointmentInWeek
     with: { operatory: ChairC, date: "{{day}}", toOperatory: ChairD, toDate: "{{nextDay}}", toTime: "12:00" }
     then: [person]
     why: the Week view drag misses now and then under a script (QA-205), and a hand drag settles whether Hero or the script failed
-    expect: Did the drag in the Week view move Totoro's appointment to ChairD on the next day?
+    expect: Did the drag in the Week view move Totoro's appointment to ChairD on the Wednesday?
 
-  - do: Answer Save Anyway when Hero asks about the move to the next day
+  - do: Answer Save Anyway when Hero asks about the move to the Wednesday
     by: script
     snippet: hero.saveAnyway
 
-  - do: Open the schedule on the day after tomorrow
+  - do: Open the schedule on the Wednesday
     by: script
     snippet: hero.openScheduleDay
     with: { heroUrl: "{{target.heroUrl}}", date: "{{nextDay}}" }
 
-  - do: ChairD shows the recare appointment on the next day
+  - do: ChairD shows the recare appointment on the Wednesday
     by: script
     snippet: hero.waitForAppointment
-    with: { operatory: ChairD, patient: Totoro }
+    with: { operatory: ChairD, patient: Totoro, time: "12:00" }
 
   - do: Press Cancel in the appointment's menu
     by: script
@@ -252,10 +263,10 @@ steps:
     snippet: hero.waitForAppointment
     with: { operatory: ChairD, patient: Totoro, state: gone }
 
-  - do: Drag from 14:00 to 14:45 in ChairD to start a new appointment
+  - do: Drag from 10:00 to 10:45 in ChairD to start a new appointment
     by: script
     snippet: hero.dragNewAppointment
-    with: { operatory: ChairD, from: "14:00", to: "14:45" }
+    with: { operatory: ChairD, from: "10:00", to: "10:45" }
 
   - do: Choose the Second Clinic dentist for the new appointment
     by: script
@@ -270,7 +281,7 @@ steps:
   - do: ChairD shows the new appointment
     by: script
     snippet: hero.waitForAppointment
-    with: { operatory: ChairD, patient: Totoro }
+    with: { operatory: ChairD, patient: Totoro, time: "10:00" }
 
   - do: Mark the new appointment Missed from its menu
     by: script

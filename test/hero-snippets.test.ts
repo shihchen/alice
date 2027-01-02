@@ -65,10 +65,15 @@ afterAll(async () => {
 describe('Hero and sign-in snippets', () => {
   it('signs in, closes the startup dialog and picks the clinic by its whole name', async () => {
     const out = await run('hero.signIn', { heroUrl: `${stub.url}/hero`, username: 'maria', password: 'right', clinic: 'North' });
-    expect(out.value).toEqual({ closed: ['computer warning'], choseClinic: true });
+    expect(out.value).toEqual({ closed: ['computer warning'], choseClinic: true, alreadySignedIn: false });
     expect(await (await session.page()).title()).toBe('clinic north');
     expect(stub.seen.find((s) => s.method === 'POST')!.body).toEqual({ u: 'maria', p: 'right' });
     expect((await run('hero.waitForSchedule')).value.columns).toBe(3);
+  });
+
+  it('takes a window that kept its sign-in, with no sign-in page shown', async () => {
+    const out = await run('hero.signIn', { heroUrl: `${stub.url}/landed`, username: 'maria', password: 'right', clinic: 'North' });
+    expect(out.value).toEqual({ closed: ['computer warning'], choseClinic: true, alreadySignedIn: true });
   });
 
   it('reports a refused sign-in with the page\'s words and without the password', async () => {
